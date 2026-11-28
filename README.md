@@ -53,7 +53,6 @@ You can also set an `SPT_DIR` environment variable, or put the path in a `Weapon
 ## Compatibility
 
 - It hooks the game's quick-melee input, so it replaces the usual knife swap while you hold a gun.
-- Weapon lasers (including those changed by BrightLasers) follow the swing.
 - It does not change the damage of any melee weapon, so it sits happily next to mods that do.
 
 ## Known limits
