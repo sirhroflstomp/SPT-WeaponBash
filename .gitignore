@@ -1,5 +1,8 @@
 bin/
 obj/
+release/
 .vs/
+.idea/
 *.user
 *.suo
+*.zip

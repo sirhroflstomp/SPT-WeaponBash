@@ -10,7 +10,13 @@
     <GameDir Condition="'$(GameDir)' == ''">$(SPT_DIR)</GameDir>
     <PluginsDir>$(GameDir)\BepInEx\plugins</PluginsDir>
     <Managed>$(GameDir)\EscapeFromTarkov_Data\Managed</Managed>
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- Keep this the same as Plugin.Version in src/Plugin.cs. tools/package.ps1 checks that they agree. -->
+    <Version>1.13.0</Version>
+    <Authors>sirhroflstomp</Authors>
+    <Product>WeaponBash</Product>
+    <Description>Turns the melee key into a weapon bash and adds a sprint charge (SPT Tarkov client mod).</Description>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +29,7 @@
     <Reference Include="spt-reflection"><HintPath>$(GameDir)\BepInEx\plugins\spt\spt-reflection.dll</HintPath><Private>false</Private></Reference>
 
     <Reference Include="Assembly-CSharp"><HintPath>$(Managed)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ItemComponent.Types"><HintPath>$(Managed)\ItemComponent.Types.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Comfort"><HintPath>$(Managed)\Comfort.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine"><HintPath>$(Managed)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(Managed)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>

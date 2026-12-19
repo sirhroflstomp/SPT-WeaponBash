@@ -8,22 +8,44 @@ No melee weapon needed. Press the melee key and you shove the gun into whatever 
 
 **Weapon bash**
 - Pistol whip, barrel shove or buttstroke, depending on the gun. Small, ergonomic guns hit harder and swing faster than heavy ones. Pistols are swung one-handed from overhead.
-- Your arms move with the gun, and the bash has a swing sound, a grunt and proper hit effects.
+- Your arms move with the gun, and the bash has a swing sound and proper hit effects.
 - It breaks glass and sets off other things that react to a hit.
 - It always stays weaker than a real melee weapon, and costs a little stamina.
 - It works while walking and sprinting.
+- Each hit takes a little off your gun's durability.
+
+**Doors**
+- Stand still at a shut or locked door that can be breached and press the melee key to kick it.
+- Hitting a door jolts your view.
 
 **Sprint charge**
 - Bash after a good sprint and you lunge forward and hit harder. Sprint time and how much you are carrying decide how strong it is.
 - Running into an enemy during a charge deals flat damage to them.
 - A charge at full strength (5 seconds of sprinting by default) gives the enemy a panic attack, which jams the weapon in their hands. Bots clear the jam themselves after a few seconds.
-- Charge into a shut door and you kick it open. A locked door shakes and holds, unless you allow strong charges to burst it open.
+- Charge into a shut door and you kick it open, carry on a little further, and hit anyone standing close behind it. A locked door shakes and holds, unless you allow strong charges to burst it open.
+- The charge holds the gun square across the target, like a barge, out to the right so the side of the gun leads. The barge itself is the hit: it damages whoever it runs into and nothing swings at the end. With a bayonet the gun is raised, rolled nearly onto its side and thrust forward towards the middle of the screen, and the charge is the hit.
+- Grenades punch: with a grenade in hand the melee key throws a punch (and a sprint charge is a fist-first barge) instead of the quick knife swap.
+- Guns no more than 2 cells long (as they sit in your inventory, so a folded or removed stock counts, and barrel and muzzle attachments do not) use the one-handed pistol whip.
+- Anyone hit by a door breach, charge or standing kick, is concussed as well as hurt.
 - With a knife or other melee weapon in hand, the melee key swings it as normal, and after a sprint it charges too.
+
+**Bayonets (FIX BAYONETS!)**
+- With a bayonet fixed to the gun in your hands, the melee key does a barrel prod with the bayonet instead of a bash, for the bayonet's own stab damage. FIX BAYONETS' own stab button does the same prod.
+- A sprint charge with a bayonet is a bayonet charge: the prod is driven further and the strike and contact damage are multiplied (2x by default).
+- FIX BAYONETS is optional. This is a patch that switches on only when that mod is installed. Without it nothing changes.
+
+**Reloading**
+- The melee key does nothing while the gun is being reloaded.
+
+**Mounted turrets**
+- No bash, charge or door kick while you are on a mounted turret (AGS-30, DShK and the like).
 
 ## Installing
 
-1. Download the DLL from the latest release, or build it yourself (see below).
-2. Put `sirhroflstomp-WeaponBash.dll` in `BepInEx/plugins/`.
+1. Download `sirhroflstomp-WeaponBash-<version>.zip` from the latest release (or from the SP-Tarkov Forge).
+2. Extract it into your SPT folder, so that `sirhroflstomp-WeaponBash.dll` ends up in `BepInEx/plugins/`.
+
+To build it yourself instead, see below.
 
 You need SPT 4.1.x. The mod finds most of what it needs in the game by name, so a game update is less likely to break it, but it is built and tested against 4.1.
 
@@ -36,9 +58,10 @@ Everything is in the BepInEx config menu (or `BepInEx/config/com.sirhroflstomp.w
 1. **General**: on/off switch, the melee key.
 2. **Damage**: how hard a bash hits, armor penetration, reach, and how much ergonomics matter compared to weight.
 3. **Timing**: how long a bash takes, the cooldown and the stamina cost.
-4. **Animation**: the shove and swing styles, and whether the arms follow the gun.
+4. **Animation**: the shove and swing styles.
 5. **Sprint charge**: the charge itself, contact damage, panic attacks, doors and bot jams.
-6. **Feedback**: swing sound, grunts and how objects react to hits.
+6. **Feedback**: door aim punch, swing sound and how objects react to hits.
+7. **Bayonet and turret compatibility**: bayonet prod, its damage, extra reach, bayonet charge damage and the turret block.
 
 ## Building
 
@@ -50,15 +73,22 @@ dotnet build -c Release /p:GameDir="C:\Path\To\SPT"
 
 You can also set an `SPT_DIR` environment variable, or put the path in a `WeaponBash.csproj.user` file (git ignores it). After a successful build the DLL is copied into `BepInEx/plugins` in that folder. The source is in `src/`.
 
+To make the release archive, run `tools\package.ps1 -GameDir "C:\Path\To\SPT"`. See [RELEASING.md](RELEASING.md).
+
 ## Compatibility
 
 - It hooks the game's quick-melee input, so it replaces the usual knife swap while you hold a gun.
 - It does not change the damage of any melee weapon, so it sits happily next to mods that do.
+- [FIX BAYONETS!](https://github.com/DR-Butov/FIX-BAYONETS-) (optional): a bayonet is found by its `mod_bayonet` slot, so no reference to that mod is needed. Its stab key (Mouse4 by default) is taken over by the bayonet prod, so that mod's own thrust no longer plays. Without it installed, none of this is active.
 
 ## Known limits
 
 - The trigger is not locked during the bash, so holding fire while bashing can still shoot.
 - A bot that has no gun in its hands can't be jammed.
+
+## Credits
+
+The bayonet patch works with [FIX BAYONETS!](https://github.com/DR-Butov/FIX-BAYONETS-) by DR-Butov. WeaponBash does not include any of its code.
 
 ## License
 
