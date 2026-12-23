@@ -5,6 +5,8 @@ using System.Reflection;
 using EFT;
 using EFT.Ballistics;
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime.InteropTypes;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace WeaponBash
@@ -18,9 +20,9 @@ namespace WeaponBash
     {
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-        private static readonly RaycastHit[] _hits = new RaycastHit[96];
-        private static readonly Collider[] _overlap = new Collider[48];
-        private static readonly RaycastHit[] _wallHits = new RaycastHit[32];
+        private static readonly Il2CppStructArray<RaycastHit> _hits = new Il2CppStructArray<RaycastHit>(96);
+        private static readonly Il2CppReferenceArray<Collider> _overlap = new Il2CppReferenceArray<Collider>(48);
+        private static readonly Il2CppStructArray<RaycastHit> _wallHits = new Il2CppStructArray<RaycastHit>(32);
 
         private static readonly Dictionary<Type, MethodInfo> _applyCache = new Dictionary<Type, MethodInfo>();
         private static Player _bridgeOwner;
@@ -76,7 +78,7 @@ namespace WeaponBash
         /// Walls and props in the way block it. Doors are dealt with in DoorBash.
         /// </summary>
         internal static bool ChargeContact(Player player, Item weapon, Vector3 origin, Vector3 dir, float reach, float damage,
-            float penetration, HashSet<int> done, out Player victim)
+            float penetration, HashSet<IntPtr> done, out Player victim)
         {
             victim = null;
             const float radius = 0.3f;
@@ -96,9 +98,9 @@ namespace WeaponBash
                 }
 
                 var v = col.GetComponentInParent<Player>();
-                if (v == null || ReferenceEquals(v, player)) continue;
+                if (v == null || Il2Cpp.Same(v, player)) continue;
                 if (v.HealthController == null || !v.HealthController.IsAlive) continue;
-                if (!done.Add(v.GetInstanceID())) continue; // already rammed this one
+                if (!done.Add(v.Pointer)) continue; // already rammed this one
 
                 Vector3 point = h.distance <= 0f ? col.ClosestPoint(origin) : h.point;
                 bool ok = Apply(player, weapon, bpc, col, point, h.normal, dir, origin, damage, "Melee", penetration);
@@ -116,7 +118,7 @@ namespace WeaponBash
         /// concussed. Only people directly behind the doorway count, and a wall behind the door itself shields them.
         /// </summary>
         internal static void DoorSlam(Player player, Item weapon, Component door, Vector3 origin, Vector3 dir,
-            float damage, float penetration, HashSet<int> done)
+            float damage, float penetration, HashSet<IntPtr> done)
         {
             const float ahead = 1.7f, radius = 1.4f, widest = 1.0f, nearest = 0.3f;
             if (_wallMask == -2) _wallMask = LayerMask.GetMask("HighPolyCollider");
@@ -136,16 +138,16 @@ namespace WeaponBash
                 var bpc = col.GetComponent<BodyPartCollider>() ?? col.GetComponentInParent<BodyPartCollider>();
                 if (bpc == null) continue;
                 var v = col.GetComponentInParent<Player>();
-                if (v == null || ReferenceEquals(v, player)) continue;
+                if (v == null || Il2Cpp.Same(v, player)) continue;
                 if (v.HealthController == null || !v.HealthController.IsAlive) continue;
-                if (done.Contains(v.GetInstanceID())) continue;
+                if (done.Contains(v.Pointer)) continue;
 
                 Vector3 point = col.ClosestPoint(centre);
                 Vector3 rel = point - origin;
                 if (Vector3.Dot(rel, dir) < nearest || Mathf.Abs(Vector3.Dot(rel, right)) > widest) continue;
                 if (WallBetween(origin, point, door, doorAlong + 0.35f)) continue;
 
-                if (!done.Add(v.GetInstanceID())) continue;
+                if (!done.Add(v.Pointer)) continue;
                 bool hit = true;
                 if (damage > 0f)
                 {
@@ -225,11 +227,12 @@ namespace WeaponBash
                 var applyHit = ApplyHitFor(bc.GetType());
                 if (applyHit == null)
                 {
+                    Il2Cpp.WarnOnce("No ApplyHit method on " + bc.GetType().FullName);
                     return false;
                 }
 
                 var ps = applyHit.GetParameters();
-                object info = Activator.CreateInstance(ps[0].ParameterType); // the damage struct, boxed
+                object info = Activator.CreateInstance(ps[0].ParameterType); // a class in the interop
                 object shotId = MakeShotId(ps[1].ParameterType);
 
                 SetEnum(info, "DamageType", damageType);
@@ -249,20 +252,13 @@ namespace WeaponBash
                                       ?? bc.GetType().GetField("BodyPartColliderType")?.GetValue(bc);
                 if (bodyPartType != null) Set(info, "BodyPartColliderType", bodyPartType);
 
-                // DamageInfo.Player wants an IObserverToPlayerBridge. Try the player itself, then anything on it
-                // of that type, then look it up in the GameWorld by profile id.
-                var playerField = Field(info, "Player");
-                if (playerField != null)
+                // DamageInfo.Player wants the player's bridge object, fetched once per raid.
+                if (!Il2Cpp.Same(player, _bridgeOwner) || _bridge == null)
                 {
-                    // Searching the player for this is slow, so it is done once per raid.
-                    if (!ReferenceEquals(player, _bridgeOwner) || _bridge == null)
-                    {
-                        _bridgeOwner = player;
-                        _bridge = FindAssignable(player, playerField.FieldType) ?? BridgeFromWorld(player, playerField.FieldType);
-                    }
-                    object bridge = _bridge;
-                    if (bridge != null) playerField.SetValue(info, bridge);
+                    _bridgeOwner = player;
+                    _bridge = FindBridge(info, player);
                 }
+                if (_bridge != null) Set(info, "Player", _bridge);
 
                 var tid = Member(weapon, "TemplateId");
                 if (tid != null) Set(info, "SourceId", tid.ToString());
@@ -270,13 +266,65 @@ namespace WeaponBash
                 applyHit.Invoke(bc, new[] { info, shotId });
                 return true;
             }
-            catch
+            catch (Exception e)
             {
+                Il2Cpp.WarnOnce("Hit failed", e);
                 return false;
             }
         }
 
         // ---- reflection helpers ----
+
+        /// <summary>
+        /// The GameWorld lookup that turns a profile id into the bridge was renamed, so it is found by
+        /// what it takes and returns. If nothing fits, the log lists the candidates.
+        /// </summary>
+        private static object FindBridge(object info, Player player)
+        {
+            var wanted = info.GetType().GetProperty("Player", Any)?.PropertyType;
+            if (wanted == null) { Il2Cpp.WarnOnce("DamageInfo has no Player property"); return null; }
+
+            var world = Comfort.Common.Singleton<GameWorld>.Instance;
+            if (world == null) return null;
+
+            var lookups = typeof(GameWorld).GetMethods(Any)
+                .Where(m => !m.IsGenericMethod && m.GetParameters().Length == 1 && m.Name.Contains("Bridge")
+                            && wanted.IsAssignableFrom(m.ReturnType))
+                .OrderByDescending(m => m.Name.Contains("Alive"))
+                .ToList();
+            var colliders = ((Component)player).GetComponentsInChildren<BodyPartCollider>(true);
+
+            foreach (var lookup in lookups)
+            {
+                var type = lookup.GetParameters()[0].ParameterType;
+                var keys = new List<object>();
+                if (type == typeof(Collider))
+                    foreach (var part in colliders) keys.Add(part.GetComponent<Collider>());
+                else if (type == typeof(int))
+                    foreach (var name in new[] { "RaidId", "PlayerId", "Id" }) keys.Add(PlayerMotion.Get(player, name));
+
+                foreach (var key in keys)
+                {
+                    if (key == null || !type.IsInstanceOfType(key)) continue;
+                    try
+                    {
+                        var found = lookup.Invoke(world, new[] { key });
+                        if (found == null) continue;
+
+                        // A number could name someone else, so check whose bridge came back.
+                        var owner = PlayerMotion.Get(found, "iPlayer");
+                        var id = PlayerMotion.Get(owner, "ProfileId") as string;
+                        if (id != null && id != player.ProfileId) continue;
+
+                        return found;
+                    }
+                    catch { /* a key this lookup does not know; try the next */ }
+                }
+            }
+
+            Il2Cpp.WarnOnce("No player bridge found: hits are not credited to you");
+            return null;
+        }
 
         private static object Member(object o, string name)
         {
@@ -288,78 +336,29 @@ namespace WeaponBash
             return f != null ? f.GetValue(o) : null;
         }
 
-        /// <summary>ShotId is a struct with a static EMPTY_SHOT_ID, which is a better start than a default value.</summary>
+        /// <summary>ShotId has a static EMPTY_SHOT_ID, which is a better start than a blank one.</summary>
         private static object MakeShotId(Type t)
         {
-            if (!t.IsValueType) return null;
-            var empty = t.GetField("EMPTY_SHOT_ID", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (empty != null && empty.FieldType == t) { try { return empty.GetValue(null); } catch { } }
-            return Activator.CreateInstance(t);
+            const BindingFlags f = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+            var prop = t.GetProperty("EMPTY_SHOT_ID", f);
+            if (prop != null) return prop.GetValue(null);
+            var field = t.GetField("EMPTY_SHOT_ID", f);
+            return field != null ? field.GetValue(null) : Activator.CreateInstance(t);
         }
 
-        /// <summary>The object itself if it fits, otherwise the first field or property on it that does.</summary>
-        private static object FindAssignable(object o, Type wanted)
+        private static void Set(object info, string name, object value)
         {
-            if (o == null) return null;
-            if (wanted.IsAssignableFrom(o.GetType())) return o;
-            for (var c = o.GetType(); c != null && c != typeof(object); c = c.BaseType)
-            {
-                foreach (var f in c.GetFields(Any | BindingFlags.DeclaredOnly))
-                    if (wanted.IsAssignableFrom(f.FieldType)) { var v = f.GetValue(o); if (v != null) return v; }
-                foreach (var p in c.GetProperties(Any | BindingFlags.DeclaredOnly))
-                    if (p.GetIndexParameters().Length == 0 && wanted.IsAssignableFrom(p.PropertyType))
-                    {
-                        try { var v = p.GetValue(o); if (v != null) return v; } catch { }
-                    }
-            }
-            return null;
+            var p = info.GetType().GetProperty(name, Any);
+            if (p == null || !p.CanWrite) { Il2Cpp.WarnOnce("DamageInfo has no writable " + name); return; }
+            if (value != null && p.PropertyType.IsInstanceOfType(value)) p.SetValue(info, value);
         }
 
-        /// <summary>Looks for a GameWorld method that takes a profile id and returns the wanted type.</summary>
-        private static object BridgeFromWorld(Player player, Type wanted)
+        private static void SetEnum(object info, string name, string member)
         {
-            try
-            {
-                var gw = Comfort.Common.Singleton<GameWorld>.Instance;
-                var profileId = (Member(player, "ProfileId") ?? Member(Member(player, "Profile"), "Id")) as string;
-                if (gw == null || profileId == null) return null;
-                foreach (var m in gw.GetType().GetMethods(Any))
-                {
-                    var ps = m.GetParameters();
-                    if (ps.Length == 1 && ps[0].ParameterType == typeof(string) && wanted.IsAssignableFrom(m.ReturnType))
-                    {
-                        var r = m.Invoke(gw, new object[] { profileId });
-                        if (r != null) return r;
-                    }
-                }
-            }
-            catch { }
-            return null;
-        }
-
-        private static FieldInfo Field(object boxed, string name)
-        {
-            var f = boxed.GetType().GetField(name, Any);
-            return f;
-        }
-
-        private static void Set(object boxed, string name, object value)
-        {
-            var f = Field(boxed, name);
-            if (f == null || value == null) return;
-            if (!f.FieldType.IsAssignableFrom(value.GetType()))
-            {
-                return;
-            }
-            f.SetValue(boxed, value);
-        }
-
-        private static void SetEnum(object boxed, string name, string member)
-        {
-            var f = Field(boxed, name);
-            if (f == null) return;
-            try { f.SetValue(boxed, Enum.Parse(f.FieldType, member)); }
-            catch { /* leave the field at its default */ }
+            var p = info.GetType().GetProperty(name, Any);
+            if (p == null || !p.CanWrite) { Il2Cpp.WarnOnce("DamageInfo has no writable " + name); return; }
+            try { p.SetValue(info, Enum.Parse(p.PropertyType, member)); }
+            catch (Exception e) { Il2Cpp.WarnOnce("Unknown damage type " + member, e.Message); }
         }
     }
 }

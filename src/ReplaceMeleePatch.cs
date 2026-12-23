@@ -2,7 +2,7 @@ using System.Linq;
 using System.Reflection;
 using EFT;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace WeaponBash
 {
@@ -19,6 +19,7 @@ namespace WeaponBash
                 .FirstOrDefault(x => x.Name == "SetInHandsForQuickUse"
                                      && x.GetParameters().Length == 2
                                      && x.GetParameters()[0].ParameterType.Name == "KnifeComponent");
+            if (m == null) Il2Cpp.WarnOnce("Player.SetInHandsForQuickUse not found");
             return m;
         }
 
@@ -28,7 +29,7 @@ namespace WeaponBash
             if (!Plugin.Enabled.Value || !Plugin.ReplaceGameMelee.Value) return true;
 
             var player = BashController.MainPlayer();
-            if (player == null || !ReferenceEquals(__instance, player)) return true;
+            if (player == null || !Il2Cpp.Same(__instance, player)) return true;
 
             if (BashController.IsMelee(player)) { BashController.Instance?.TryMeleeCharge(player); return true; }
 

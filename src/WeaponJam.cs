@@ -17,7 +17,7 @@ namespace WeaponBash
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
         /// <summary>Guns jammed by this mod that have not been cleared yet.</summary>
-        private static readonly HashSet<Item> Jammed = new HashSet<Item>();
+        private static readonly HashSet<IntPtr> Jammed = new HashSet<IntPtr>();
 
         /// <summary>Jams the victim's weapon and, for bots, schedules the jam to clear itself.</summary>
         internal static bool Panic(Player victim)
@@ -54,7 +54,7 @@ namespace WeaponBash
                 if (!SetState(state, Plugin.JamType.Value.Trim())) return false;
 
                 jammed = weapon;
-                Jammed.Add(weapon);
+                Jammed.Add(weapon.Pointer);
                 return true;
             }
             catch
@@ -81,15 +81,16 @@ namespace WeaponBash
                     if (repair != null)
                     {
                         try { repair.Invoke(state, null); }
-                        catch { }
+                        catch (Exception e) { Il2Cpp.WarnOnce("Repair failed", e); }
                     }
                     ok = Convert.ToString(PlayerMotion.Get(state, "State")) == "None" || SetState(state, "None");
                 }
             }
-            catch { }
+            catch (Exception e) { Il2Cpp.WarnOnce("Unjam failed", e); }
 
+            if (!ok) Il2Cpp.WarnOnce("Could not clear a jam on " + weapon.GetType().FullName);
             if (holder != null) ResetController(holder, weapon);
-            if (ok) Jammed.Remove(weapon);
+            if (ok) Jammed.Remove(weapon.Pointer);
             return ok;
         }
 
@@ -102,7 +103,7 @@ namespace WeaponBash
             if (Jammed.Count == 0) return;
 
             var fc = player.HandsController as Player.FirearmController;
-            if (fc != null && fc.Item != null && Jammed.Contains(fc.Item))
+            if (fc != null && fc.Item != null && Jammed.Contains(fc.Item.Pointer))
                 ClearJam(fc.Item, player);
         }
 
@@ -158,7 +159,7 @@ namespace WeaponBash
             try
             {
                 var fc = holder.HandsController as Player.FirearmController;
-                if (fc == null || fc.Item != weapon) return;
+                if (fc == null || !Il2Cpp.Same(fc.Item, weapon)) return;
 
                 var flag = fc.GetType().GetProperty("Malfunction", Any);
                 if (flag != null && flag.CanWrite && flag.PropertyType == typeof(bool)) flag.SetValue(fc, false, null);
@@ -169,6 +170,14 @@ namespace WeaponBash
                     Poke(animator, "Malfunction", 0);
                     Poke(animator, "MalfunctionRepair", false);
                     Poke(animator, "MisfireSlideUnknown", false);
+                }
+
+                // The event the game's repair animation raises when it finishes.
+                var done = fc.GetType().GetMethod("OnMalfunctionOffEvent", Any, null, Type.EmptyTypes, null);
+                if (done != null)
+                {
+                    try { done.Invoke(fc, null); }
+                    catch (Exception e) { Il2Cpp.WarnOnce("OnMalfunctionOffEvent failed", e); }
                 }
             }
             catch { }

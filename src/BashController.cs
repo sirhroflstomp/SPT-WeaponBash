@@ -1,9 +1,10 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Comfort.Common;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Attributes;
 using EFT;
 using EFT.InventoryLogic;
 using UnityEngine;
@@ -15,10 +16,14 @@ namespace WeaponBash
     /// frame. It also handles the sprint charge, melee weapon swings and keeping weapon lasers in step.
     /// Runs late so the shove sits on top of the game's own weapon animation.
     /// </summary>
-    [DefaultExecutionOrder(10000)]
     internal class BashController : MonoBehaviour
     {
         internal static BashController Instance;
+
+        public BashController(IntPtr pointer) : base(pointer) { }
+
+        // Kept in a field so the same delegate can be removed again.
+        private UnityEngine.Events.UnityAction _beforeRender;
 
         // Timing of the animation, as fractions of the whole bash.
         private const float WindupEnd = 0.30f;
@@ -112,6 +117,7 @@ namespace WeaponBash
         private float _penetration, _chargePen, _reach;
         private Player _player;
         private object _controller;
+        private readonly List<(float Due, Player Victim, Item Weapon)> _unjams = new List<(float, Player, Item)>();
 
         // Sprint charge state
         private float _sprintTime, _lastSprintSeen;
@@ -119,7 +125,7 @@ namespace WeaponBash
         private float _chargeStart, _chargeDuration, _chargeDistance, _chargeMoved, _chargeMomentum;
         private Vector3 _chargeDir;
         private Item _chargeItem;
-        private readonly HashSet<int> _contacted = new HashSet<int>();
+        private readonly HashSet<IntPtr> _contacted = new HashSet<IntPtr>();
 
         // Going through a door: the extra lunge once it is kicked open, and who behind it has been hit.
         private float _extraTotal, _extraStart, _extraMoved;
@@ -127,7 +133,7 @@ namespace WeaponBash
         private float _nextDoorProbe;
         private const float DoorProbeInterval = 0.04f;
         private const float ExtraTime = 0.25f;
-        private readonly HashSet<int> _doorVictims = new HashSet<int>();
+        private readonly HashSet<IntPtr> _doorVictims = new HashSet<IntPtr>();
 
         // Melee weapon swing state
         private float _lastMeleeSwing = -10f;
@@ -144,6 +150,7 @@ namespace WeaponBash
         // Laser handling
         private static bool _laserResolved;
         private static Type _beamType, _comboType;
+        private static Il2CppSystem.Type _beamIl2Cpp;
         private static MethodInfo _beamUpdate, _comboUpdateBeams;
         private bool _beamsTaken;
         private readonly List<Behaviour> _drivenBeams = new List<Behaviour>();
@@ -158,11 +165,15 @@ namespace WeaponBash
             Feedback.Resolve();
         }
 
-        private void OnEnable() { Application.onBeforeRender += DriveLasers; }
+        private void OnEnable()
+        {
+            _beforeRender = (Action)BeforeRender;
+            Application.add_onBeforeRender(_beforeRender);
+        }
 
         private void OnDisable()
         {
-            Application.onBeforeRender -= DriveLasers;
+            Application.remove_onBeforeRender(_beforeRender);
             ReleaseBeams();
         }
 
@@ -178,18 +189,33 @@ namespace WeaponBash
             return gw != null ? gw.MainPlayer : null;
         }
 
+        private void OnGUI()
+        {
+            try { FullMomentum.Draw(); }
+            catch (Exception e) { Il2Cpp.WarnOnce("Vignette failed", e); }
+        }
+
         private void Update()
+        {
+            try { Tick(); }
+            catch (Exception e) { Il2Cpp.WarnOnce("Update failed", e); }
+        }
+
+        [HideFromIl2Cpp]
+        private void Tick()
         {
             if (!Plugin.Enabled.Value) return;
 
             var p = MainPlayer();
             if (p == null) return;
 
-            AimPunch.Step(p);
-            Feedback.PrepareSounds(p);
-            TrackSprint(p);
-            StepCharge(p);
-            WeaponJam.ClearIfHeld(p);
+            Safe("Unjam", StepUnjams);
+            Safe("Held gun unjam", () => WeaponJam.ClearIfHeld(p));
+            Safe("Aim punch", () => AimPunch.Step(p));
+            Safe("Sound search", () => Feedback.PrepareSounds(p));
+            Safe("Sprint tracking", () => TrackSprint(p));
+            Safe("Momentum cue", () => FullMomentum.Step(_sprintTime)); // before a charge resets the run-up
+            Safe("Charge", () => StepCharge(p));
 
             if (Plugin.BashKeyDown())
             {
@@ -204,7 +230,15 @@ namespace WeaponBash
             }
         }
 
+        [HideFromIl2Cpp]
+        private static void Safe(string name, Action step)
+        {
+            try { step(); }
+            catch (Exception e) { Il2Cpp.WarnOnce(name + " failed", e); }
+        }
+
         /// <summary>Tracks how long the player has been sprinting without a break. Short gaps are forgiven.</summary>
+        [HideFromIl2Cpp]
         private void TrackSprint(Player p)
         {
             if (!Plugin.SprintCharge.Value) { _sprintTime = 0f; return; }
@@ -223,6 +257,7 @@ namespace WeaponBash
         // ------------------------------------------------------------------ sprint charge
 
         /// <summary>Lunges the player forward during a charge, easing in, and deals with whatever is in the way.</summary>
+        [HideFromIl2Cpp]
         private void StepCharge(Player p)
         {
             if (!_charging && _extraTotal <= 0f) return;
@@ -299,7 +334,8 @@ namespace WeaponBash
         /// The game has just kicked a door open (a charge, the melee key at a door, or the Breach option): hit and
         /// concuss whoever stands behind it. Kicks made by other characters are ignored.
         /// </summary>
-        internal void OnDoorKickedOpen(Component door, object[] args)
+        [HideFromIl2Cpp]
+        internal void OnDoorKickedOpen(Component door, Vector3? kickedFrom)
         {
             if (!Plugin.Enabled.Value || door == null) return;
             var p = MainPlayer();
@@ -308,7 +344,7 @@ namespace WeaponBash
             if (cam == null) return;
 
             Vector3 feet = ((Component)p).transform.position;
-            if (args != null && args.Length > 0 && args[0] is Vector3 && ((Vector3)args[0] - feet).sqrMagnitude > 2.25f) return; // someone else's kick
+            if (kickedFrom.HasValue && (kickedFrom.Value - feet).sqrMagnitude > 2.25f) return; // someone else's kick
 
             Vector3 dir = cam.forward;
             dir.y = 0f;
@@ -320,7 +356,7 @@ namespace WeaponBash
             if (toDoor.sqrMagnitude > 12f) return; // too far to be ours
             if (toDoor.sqrMagnitude > 0.0001f && Vector3.Dot(dir, toDoor.normalized) < 0f) return; // behind us
 
-            if (ReferenceEquals(door, _lastSlamDoor) && Time.time - _lastSlamTime < 1.5f) return;
+            if (Il2Cpp.Same(door, _lastSlamDoor) && Time.time - _lastSlamTime < 1.5f) return;
             _lastSlamDoor = door;
             _lastSlamTime = Time.time;
 
@@ -330,6 +366,7 @@ namespace WeaponBash
         }
 
         /// <summary>A charge has kicked a door open: carry on a little further. (The people behind it are hit by OnDoorKickedOpen.)</summary>
+        [HideFromIl2Cpp]
         private void OnDoorKicked()
         {
             if (Plugin.DoorExtraLunge.Value > 0f)
@@ -341,6 +378,7 @@ namespace WeaponBash
         }
 
         /// <summary>The extra lunge through an opened door, eased in over a quarter of a second.</summary>
+        [HideFromIl2Cpp]
         private void StepExtraLunge(Player p)
         {
             float t = Mathf.Clamp01((Time.time - _extraStart) / ExtraTime);
@@ -361,6 +399,7 @@ namespace WeaponBash
         }
 
         /// <summary>One lot of wear per bash, however many things it connects with.</summary>
+        [HideFromIl2Cpp]
         private void Wear(Item weapon)
         {
             if (_worn || _stabStyle || _grenadeStyle) return; // a stab wears the blade, a punch wears nothing
@@ -368,6 +407,7 @@ namespace WeaponBash
             WeaponWear.Apply(weapon);
         }
 
+        [HideFromIl2Cpp]
         private void EndCharge()
         {
             _charging = false;
@@ -377,6 +417,7 @@ namespace WeaponBash
         }
 
         /// <summary>Starts the lunge if the run-up was long enough. Returns true if a charge began.</summary>
+        [HideFromIl2Cpp]
         private bool BeginCharge(Player player, float strikeTime, bool addDamage)
         {
             _charging = false;
@@ -495,6 +536,7 @@ namespace WeaponBash
         /// The quick-melee key with a melee weapon in hand. The weapon always swings; after a long enough sprint the
         /// swing comes with a charge. Returns true if a charge started.
         /// </summary>
+        [HideFromIl2Cpp]
         internal bool TryMeleeCharge(Player player)
         {
             if (!Plugin.Enabled.Value) return false;
@@ -527,6 +569,7 @@ namespace WeaponBash
         }
 
         /// <summary>Makes the held melee weapon attack, the same way the attack button does.</summary>
+        [HideFromIl2Cpp]
         private bool SwingMelee(Player player)
         {
             try
@@ -564,6 +607,7 @@ namespace WeaponBash
             return Mathf.Clamp01(w * ergoScore + (1f - w) * lightScore);
         }
 
+        [HideFromIl2Cpp]
         internal bool TryBash(Player player)
         {
             if (_playing || Time.time < _nextAllowed) return false;
@@ -662,6 +706,7 @@ namespace WeaponBash
         }
 
         /// <summary>Standing at a door, the melee key kicks it instead of swinging.</summary>
+        [HideFromIl2Cpp]
         private bool TryDoorKick(Player player)
         {
             // Just off a sprint the key means charge, not kick.
@@ -678,7 +723,7 @@ namespace WeaponBash
 
         /// <summary>
         /// True for a gun no longer than the "Pistol whip for small guns" setting, measured as it sits in the
-        /// inventory right now (so a folded or removed stock counts) and without its barrel and muzzle attachments.
+        /// inventory right now (so a folded or removed stock counts) barrel included but without its muzzle attachments.
         /// </summary>
         internal static bool IsCompact(Weapon w)
         {
@@ -697,8 +742,8 @@ namespace WeaponBash
                 object x = PlayerMotion.Get(size, "X"), y = PlayerMotion.Get(size, "Y");
                 if (!(x is int) || !(y is int)) return false;
 
-                // The length is the gun's width, less anything on the barrel or muzzle. A gun can only be small if it is short.
-                int length = Math.Max(1, (int)x - BarrelExtension(w));
+                // The length is the gun's width, less anything on the muzzle. A gun can only be small if it is short.
+                int length = Math.Max(1, (int)x - MuzzleExtension(w));
                 return Math.Max(length, (int)y) <= limit;
             }
             catch
@@ -707,24 +752,24 @@ namespace WeaponBash
             }
         }
 
-        private static readonly string[] BarrelSlotWords =
-            { "muzzle", "silencer", "suppress", "barrel", "flash", "brake", "compens", "extension" };
+        private static readonly string[] MuzzleSlotWords =
+            { "muzzle", "silencer", "suppress", "flash", "brake", "compens", "extension" };
 
         /// <summary>
-        /// How many cells the barrel and muzzle attachments add to the gun's length. Anything in a slot whose id names
-        /// a muzzle, suppressor, barrel, brake, flash hider, compensator or extension counts, so modded guns with
+        /// How many cells the muzzle attachments add to the gun's length. Anything in a slot whose id names
+        /// a muzzle, suppressor, brake, flash hider, compensator or extension counts, so modded guns with
         /// their own slot names are caught too. Both the left and the right extra size of each item are taken, as a
         /// modded attachment may be set up to grow the gun either way. Like the game, items that force their size
         /// to add are summed and the rest take the largest.
         /// </summary>
-        private static int BarrelExtension(Weapon w)
+        private static int MuzzleExtension(Weapon w)
         {
             int forced = 0, largest = 0;
             foreach (Slot slot in w.AllSlots)
             {
                 string id = slot.ID;
                 Item mod = slot.ContainedItem;
-                if (id == null || mod == null || !BarrelSlotWords.Any(word => id.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                if (id == null || mod == null || !MuzzleSlotWords.Any(word => id.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
 
                 object template = PlayerMotion.Get(mod, "Template");
                 object left = PlayerMotion.Get(template, "ExtraSizeLeft"), right = PlayerMotion.Get(template, "ExtraSizeRight");
@@ -788,13 +833,26 @@ namespace WeaponBash
             return list.ToArray();
         }
 
-        private void LateUpdate()
+        private int _posedFrame = -1;
+
+        [HideFromIl2Cpp]
+        private void BeforeRender()
         {
-            bool touched = _playing || _applied || _beamsTaken;
-            ApplyBash();
-            if (touched) TakeOverLasers();
+            try
+            {
+                if (Time.frameCount != _posedFrame)
+                {
+                    _posedFrame = Time.frameCount;
+                    bool touched = _playing || _applied || _beamsTaken;
+                    ApplyBash();
+                    if (touched) TakeOverLasers();
+                }
+                DriveLasers();
+            }
+            catch (Exception e) { Il2Cpp.WarnOnce("Animation failed", e); }
         }
 
+        [HideFromIl2Cpp]
         private void ApplyBash()
         {
             // Take back last frame's offset, but only where the game has not rewritten the transform since.
@@ -816,7 +874,7 @@ namespace WeaponBash
             if (!_playing) return;
 
             // The weapon was swapped, or we died, or the raid ended.
-            if (_player == null || !ReferenceEquals(_player.HandsController, _controller) || _targets == null || _targets[0] == null || OnTurret(_player))
+            if (_player == null || !Il2Cpp.Same(_player.HandsController, _controller) || _targets == null || _targets[0] == null || OnTurret(_player))
             {
                 _playing = false;
                 _holding = false;
@@ -906,6 +964,7 @@ namespace WeaponBash
             _applied = true;
         }
 
+        [HideFromIl2Cpp]
         private Pose Evaluate(float p)
         {
             Pose wind = _grenadeStyle ? PunchWind : _stabStyle ? ShoveWind : _chargeStyle ? SideWind : _overhead ? OverWind : _shoveStyle ? ShoveWind : ButtWind;
@@ -930,18 +989,25 @@ namespace WeaponBash
         // ------------------------------------------------------------------ bots and delayed actions
 
         /// <summary>Lets a jammed bot clear its jam after a short while; its own AI never notices a jam set from outside.</summary>
+        [HideFromIl2Cpp]
         internal void ScheduleUnjam(Player victim, Item weapon, float delay)
         {
-            StartCoroutine(UnjamAfter(victim, weapon, delay));
+            _unjams.Add((Time.time + delay, victim, weapon));
         }
 
-        private IEnumerator UnjamAfter(Player victim, Item weapon, float delay)
+        [HideFromIl2Cpp]
+        private void StepUnjams()
         {
-            yield return new WaitForSeconds(delay);
+            for (int i = _unjams.Count - 1; i >= 0; i--)
+            {
+                var (due, victim, weapon) = _unjams[i];
+                if (Time.time < due) continue;
+                _unjams.RemoveAt(i);
 
-            // Clear it even if the bot died meanwhile, otherwise the looted gun stays broken.
-            bool alive = victim != null && victim.HealthController != null && victim.HealthController.IsAlive;
-            WeaponJam.ClearJam(weapon, alive ? victim : null);
+                // Clear it even if the bot died meanwhile, otherwise the looted gun stays broken.
+                bool alive = victim != null && victim.HealthController != null && victim.HealthController.IsAlive;
+                WeaponJam.ClearJam(weapon, alive ? victim : null);
+            }
         }
 
         // ------------------------------------------------------------------ lasers
@@ -955,9 +1021,9 @@ namespace WeaponBash
             if (_laserResolved) return;
             _laserResolved = true;
 
-            var all = GameTypes.All;
-            _beamType = all.FirstOrDefault(t => t.Name == "LaserBeam");
-            _comboType = all.FirstOrDefault(t => t.Name == "TacticalComboVisualController");
+            _beamType = GameTypes.Find("LaserBeam");
+            _comboType = GameTypes.Find("TacticalComboVisualController");
+            if (_beamType != null) _beamIl2Cpp = Il2CppType.From(_beamType);
 
             const BindingFlags f = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
             for (var c = _beamType; c != null && _beamUpdate == null && c != typeof(object); c = c.BaseType)
@@ -966,6 +1032,7 @@ namespace WeaponBash
                 _comboUpdateBeams = c.GetMethods(f).FirstOrDefault(m => m.Name == "UpdateBeams");
         }
 
+        [HideFromIl2Cpp]
         private void TakeOverLasers()
         {
             try
@@ -980,17 +1047,17 @@ namespace WeaponBash
                     // Every beam mounted on the gun, laser grips included.
                     if (_beamType != null && _targets != null && _targets[0] != null)
                     {
-                        foreach (var c in _targets[0].GetComponentsInChildren(_beamType, true))
+                        foreach (var c in _targets[0].GetComponentsInChildren(_beamIl2Cpp, true))
                         {
-                            var beam = (Behaviour)c;
-                            if (!beam.gameObject.activeInHierarchy) continue;
+                            var beam = c.TryCast<Behaviour>();
+                            if (beam == null || !beam.gameObject.activeInHierarchy) continue;
 
                             if (_comboType != null)
                             {
-                                var combo = beam.GetComponentInParent(_comboType);
-                                if (combo != null && !_drivenCombos.Contains(combo)) _drivenCombos.Add(combo);
+                                var combo = beam.GetComponentInParent(Il2CppType.From(_comboType));
+                                if (combo != null && !_drivenCombos.Exists(x => Il2Cpp.Same(x, combo))) _drivenCombos.Add(combo);
                             }
-                            if (beam.enabled && !_drivenBeams.Contains(beam))
+                            if (beam.enabled)
                             {
                                 beam.enabled = false;
                                 _drivenBeams.Add(beam);
@@ -1008,6 +1075,7 @@ namespace WeaponBash
         }
 
         /// <summary>Runs just before rendering, after every late update, so the gun is already in its final pose.</summary>
+        [HideFromIl2Cpp]
         private void DriveLasers()
         {
             if (_drivenBeams.Count == 0) return;
@@ -1015,15 +1083,22 @@ namespace WeaponBash
             {
                 if (_comboUpdateBeams != null && _comboUpdateBeams.GetParameters().Length == 0)
                     foreach (var combo in _drivenCombos)
-                        if (combo != null && combo.gameObject.activeInHierarchy) _comboUpdateBeams.Invoke(combo, null);
+                        if (combo != null && combo.gameObject.activeInHierarchy) _comboUpdateBeams.Invoke(As(combo, _comboType), null);
 
                 if (_beamUpdate != null)
                     foreach (var beam in _drivenBeams)
-                        if (beam != null && beam.gameObject.activeInHierarchy) _beamUpdate.Invoke(beam, null);
+                        if (beam != null && beam.gameObject.activeInHierarchy) _beamUpdate.Invoke(As(beam, _beamType), null);
             }
             catch { }
         }
 
+        /// <summary>A wrapper of the exact class, which reflection needs to call that class's methods.</summary>
+        private static object As(Component c, Type type)
+        {
+            return type.IsInstanceOfType(c) ? c : Activator.CreateInstance(type, c.Pointer);
+        }
+
+        [HideFromIl2Cpp]
         private void ReleaseBeams()
         {
             foreach (var beam in _drivenBeams)

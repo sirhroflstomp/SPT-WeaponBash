@@ -1,6 +1,9 @@
+#pragma warning disable CS0618 // the old KeyboardShortcut type still works
 using System;
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
 using UnityEngine;
 
 namespace WeaponBash
@@ -12,12 +15,15 @@ namespace WeaponBash
     }
 
     [BepInPlugin(Id, Name, Version)]
+    [BepInDependency("com.sptushonka.core")]
     [BepInDependency("fixbayonets.client", BepInDependency.DependencyFlags.SoftDependency)]
-    public class Plugin : BaseUnityPlugin
+    public class Plugin : BasePlugin
     {
+        internal static ManualLogSource LogSource;
+
         public const string Id = "com.sirhroflstomp.weaponbash";
         public const string Name = "sirhroflstomp-WeaponBash";
-        public const string Version = "1.13.0";
+        public const string Version = "2.0.0";
 
         // General
         internal static ConfigEntry<bool> Enabled;
@@ -50,6 +56,8 @@ namespace WeaponBash
 
         // Sprint charge
         internal static ConfigEntry<bool> SprintCharge;
+        internal static ConfigEntry<bool> FullMomentumFlash;
+        internal static ConfigEntry<float> FullMomentumStrength;
         internal static ConfigEntry<float> ChargeMinSprint;
         internal static ConfigEntry<float> ChargeFullSprint;
         internal static ConfigEntry<float> ChargeMinDamage;
@@ -129,10 +137,9 @@ namespace WeaponBash
             return new ConfigDescription(text, new AcceptableValueRange<float>(min, max));
         }
 
-        private void Awake()
+        public override void Load()
         {
-            GameTypes.WarmUp();
-
+            LogSource = Log;
 
             const string general = "1. General";
             Enabled = Config.Bind(general, "Enabled", true, "Turns the whole mod on or off.");
@@ -171,7 +178,7 @@ namespace WeaponBash
             AnimScale = Config.Bind(animation, "Animation scale", 1f, Range("Scales how far the gun travels and turns during a bash.", 0f, 3f));
             PistolOverhead = Config.Bind(animation, "Pistol: one-handed overhead swing", true, "Pistols are swung one-handed from overhead, with the off hand dropping away.");
             CompactLength = Config.Bind(animation, "Pistol whip for small guns (max length)", 2,
-                new ConfigDescription("Any gun this many cells long or shorter gets the pistol whip too. The length is the gun's width in the inventory right now, so a folded or removed stock makes it shorter, and anything on the muzzle (suppressors, brakes, adapters, barrel extensions) is left out. 0 means pistols only.",
+                new ConfigDescription("Any gun this many cells long or shorter gets the pistol whip too. The length is the gun's width in the inventory right now, so a folded or removed stock makes it shorter. The barrel counts, but anything on the muzzle (suppressors, brakes, adapters, barrel extensions) is left out. 0 means pistols only.",
                     new AcceptableValueRange<int>(0, 10)));
             ButtTurn = Config.Bind(animation, "Buttstroke: turn", 65f, Range("How far the muzzle swings aside to bring the stock forward, in degrees.", 0f, 120f));
             ButtTilt = Config.Bind(animation, "Buttstroke: muzzle lift", 20f, Range("How far the muzzle tips up, in degrees.", -30f, 60f));
@@ -187,6 +194,8 @@ namespace WeaponBash
             SprintCharge = Config.Bind(charge, "Sprint charge", true, "Bashing while sprinting makes you lunge forward and hit harder.");
             ChargeMinSprint = Config.Bind(charge, "Min sprint time (s)", 1f, Range("You need to have sprinted this long to charge. Less than that is a normal bash.", 0f, 10f));
             ChargeFullSprint = Config.Bind(charge, "Max rampup sprint time (s)", 5f, Range("Sprinting this long gives the strongest charge. Only a charge at full strength jams an enemy's gun.", 1f, 20f));
+            FullMomentumFlash = Config.Bind(charge, "Full momentum flash", true, "A brief white vignette when your sprint reaches full momentum.");
+            FullMomentumStrength = Config.Bind(charge, "Full momentum flash opacity", 0.12f, Range("How visible the full momentum flash is at its strongest.", 0.02f, 0.5f));
             ChargeMinDamage = Config.Bind(charge, "Bonus damage, weakest", 5f, Range("Extra bash damage after a short sprint with a light load.", 0f, 200f));
             ChargeMaxDamage = Config.Bind(charge, "Bonus damage, strongest", 40f, Range("Extra bash damage after a full sprint with a heavy load.", 0f, 200f));
             ChargeMinDistance = Config.Bind(charge, "Lunge distance, shortest (m)", 0.8f, Range("How far you lunge after a short sprint.", 0f, 10f));
@@ -232,7 +241,7 @@ namespace WeaponBash
             NoBashOnTurret = Config.Bind(compat, "No bash on mounted turrets", true,
                 "While on a mounted turret (AGS-30, DShK and the other stationary weapons) the melee key does no bash, charge or door kick from this mod.");
 
-            gameObject.AddComponent<BashController>();
+            AddComponent<BashController>();
 
             // Door breaches: hit whoever stands behind the door at the moment it is kicked open.
             Hook(new DoorKickWithPositionPatch());
@@ -250,10 +259,15 @@ namespace WeaponBash
 
         }
 
-        private static bool Hook(SPT.Reflection.Patching.ModulePatch patch)
+        private static bool Hook(SPTushonka.Reflection.Patching.ModulePatch patch)
         {
             try { patch.Enable(); return true; }
-            catch { return false; /* the other hooks and the watched key still work */ }
+            catch (Exception e)
+            {
+                // The other hooks and the watched key still work.
+                LogSource.LogWarning(patch.GetType().Name + " failed: " + e);
+                return false;
+            }
         }
     }
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0
+
+Port to SPT 5.0 (IL2CPP, BepInEx 6, .NET 10).
+
+- The plugin, patches and references moved to BepInEx 6 and SPTushonka.
+- Physics results are read into IL2CPP arrays, and damage is filled in through properties.
+- The gun is posed just before rendering instead of at a fixed late update order.
+- Bot unjamming and the sound search no longer use coroutines.
+- Failures are now logged once instead of being swallowed.
+- A faint white flash marks full sprint momentum, with an on/off switch and an opacity setting.
+- A gun's barrel now counts towards its length, so long-barrelled guns no longer get the overhead pistol whip.
+
 ## 1.13.0
 
 Performance and stutter fixes. Nothing about how the mod plays has changed.

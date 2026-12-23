@@ -2,7 +2,8 @@ using System;
 using System.Linq;
 using System.Reflection;
 using EFT;
-using SPT.Reflection.Patching;
+using EFT.InputSystem;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace WeaponBash
@@ -10,13 +11,13 @@ namespace WeaponBash
     /// <summary>Shared handling for the quick-melee command, whichever part of the input system sees it first.</summary>
     internal static class QuickMeleeInput
     {
-        internal static MethodBase Find(string typeName)
+        internal static MethodBase Find(Type owner)
         {
-            var owner = GameTypes.All.FirstOrDefault(t => t.Name == typeName);
-            var m = owner == null ? null : owner
+            var m = owner
                 .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                 .FirstOrDefault(x => x.Name == "TranslateCommand" && x.GetParameters().Length == 1
-                                     && x.GetParameters()[0].ParameterType.Name == "ECommand");
+                                     && x.GetParameters()[0].ParameterType == typeof(ECommand));
+            if (m == null) Il2Cpp.WarnOnce("TranslateCommand not found on " + owner.Name);
             return m;
         }
 
@@ -48,42 +49,40 @@ namespace WeaponBash
             if (count == 1) Plugin.LearnedKey.Value = found.ToString();
         }
 
-        private static object _kickCommand;
-
-        internal static void Handle(object[] args)
+        /// <summary>Returns false when the game must not see the command, so it does not draw the knife.</summary>
+        internal static bool Handle(ECommand command)
         {
-            if (!Plugin.Enabled.Value || !Plugin.ReplaceGameMelee.Value) return;
-            if (args == null || args.Length == 0 || args[0] == null) return;
-            if (_kickCommand == null) _kickCommand = Enum.Parse(args[0].GetType(), "QuickKnifeKick");
-            if (!_kickCommand.Equals(args[0])) return;
+            if (!Plugin.Enabled.Value || !Plugin.ReplaceGameMelee.Value) return true;
+            if (command != ECommand.QuickKnifeKick) return true;
 
             LearnKey();
 
             var player = BashController.MainPlayer();
-            if (player == null) return;
+            if (player == null) return true;
             if (!(player.HandsController is Player.FirearmController) && !BashController.IsGrenade(player))
             {
                 // A melee weapon swings (and charges after a sprint). Anything else keeps the game's own quick kick.
                 if (BashController.IsMelee(player)) BashController.Instance?.TryMeleeCharge(player);
-                return;
+                return true;
             }
 
-            if (BashController.OnTurret(player)) return;
+            if (BashController.OnTurret(player) || BashController.Instance == null) return true;
 
-            BashController.Instance?.TryBash(player);
+            BashController.Instance.TryBash(player);
+            return false;
         }
     }
 
     /// <summary>
     /// The earliest place the command can be caught. It runs before the game decides whether to drop the command
-    /// (which it does while moving), and passes the command on unchanged.
+    /// (which it does while moving), and keeps the command from the game when it becomes a bash.
     /// </summary>
     internal class GamePlayerOwnerInputPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod() { return QuickMeleeInput.Find("GamePlayerOwner"); }
+        protected override MethodBase GetTargetMethod() { return QuickMeleeInput.Find(typeof(GamePlayerOwner)); }
 
         [PatchPrefix]
-        private static void Prefix(object[] __args) { QuickMeleeInput.Handle(__args); }
+        private static bool Prefix(ECommand __0) { return QuickMeleeInput.Handle(__0); }
     }
 
     /// <summary>
@@ -92,9 +91,9 @@ namespace WeaponBash
     /// </summary>
     internal class QuickMeleeInputPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod() { return QuickMeleeInput.Find("PlayerOwner"); }
+        protected override MethodBase GetTargetMethod() { return QuickMeleeInput.Find(typeof(PlayerOwner)); }
 
         [PatchPrefix]
-        private static void Prefix(object[] __args) { QuickMeleeInput.Handle(__args); }
+        private static bool Prefix(ECommand __0) { return QuickMeleeInput.Handle(__0); }
     }
 }

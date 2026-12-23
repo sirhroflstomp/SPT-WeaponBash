@@ -48,7 +48,7 @@ Write-Host "Packaging $name $version ($id)"
 & dotnet build (Join-Path $root 'WeaponBash.csproj') -c Release "/p:GameDir=$GameDir" | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 
-$dll = Join-Path $root "bin\Release\net472\$dllName.dll"
+$dll = Join-Path $root "bin\Release\net10.0\$dllName.dll"
 if (-not (Test-Path $dll)) { throw "Expected $dll after the build." }
 
 # ---- 3. the DLL itself must declare the same id, name and version

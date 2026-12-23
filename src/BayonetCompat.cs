@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // the old KeyboardShortcut type still works
 using System;
 using System.Linq;
 using System.Reflection;
@@ -5,7 +6,7 @@ using BepInEx.Configuration;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace WeaponBash

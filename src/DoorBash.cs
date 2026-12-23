@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using EFT;
+using EFT.Interactive;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace WeaponBash
@@ -18,8 +20,7 @@ namespace WeaponBash
         private const float Radius = 0.25f;
         private const float Reach = 1.4f;
 
-        private static Type _doorType;
-        private static bool _searched;
+        private static bool _searched, _found;
         private static MethodInfo _kickWithPosition, _kickSimple, _failBreach;
 
         internal static MethodInfo KickWithPosition { get { Resolve(); return _kickWithPosition; } }
@@ -27,44 +28,23 @@ namespace WeaponBash
 
         internal static bool Resolve()
         {
-            if (_searched) return _doorType != null;
+            if (_searched) return _found;
             _searched = true;
 
-            try
+            const BindingFlags f = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            foreach (var m in typeof(Door).GetMethods(f))
             {
-                var types = GameTypes.All;
-
-                _doorType = types.FirstOrDefault(t => t.Name == "Door" && t.Namespace == "EFT.Interactive")
-                         ?? types.FirstOrDefault(t => t.Name == "Door" && typeof(Component).IsAssignableFrom(t));
-                if (_doorType == null)
-                {
-                    return false;
-                }
-
-                const BindingFlags f = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-                foreach (var m in _doorType.GetMethods(f))
-                {
-                    var ps = m.GetParameters();
-                    if (m.Name == "KickOpen" && ps.Length == 2 && ps[0].ParameterType == typeof(Vector3) && ps[1].ParameterType == typeof(bool)) _kickWithPosition = m;
-                    else if (m.Name == "KickOpen" && ps.Length == 1 && ps[0].ParameterType == typeof(bool)) _kickSimple = m;
-                    else if (m.Name == "FailBreach" && ps.Length == 1 && ps[0].ParameterType == typeof(Vector3)) _failBreach = m;
-                }
-
-                if (_kickWithPosition == null && _kickSimple == null)
-                {
-                    _doorType = null;
-                    return false;
-                }
-                return true;
+                var ps = m.GetParameters();
+                if (m.Name == "KickOpen" && ps.Length == 2 && ps[0].ParameterType == typeof(Vector3) && ps[1].ParameterType == typeof(bool)) _kickWithPosition = m;
+                else if (m.Name == "KickOpen" && ps.Length == 1 && ps[0].ParameterType == typeof(bool)) _kickSimple = m;
+                else if (m.Name == "FailBreach" && ps.Length == 1 && ps[0].ParameterType == typeof(Vector3)) _failBreach = m;
             }
-            catch
-            {
-                _doorType = null;
-                return false;
-            }
+            _found = _kickWithPosition != null || _kickSimple != null;
+            if (!_found) Il2Cpp.WarnOnce("Door.KickOpen not found: door features are off");
+            return _found;
         }
 
-        internal static bool IsDoor(Collider col) => Resolve() && col.GetComponentInParent(_doorType) != null;
+        internal static bool IsDoor(Collider col) => col.GetComponentInParent<Door>() != null;
 
         /// <summary>
         /// Looks just ahead of a charging player and deals with the first door in the way: a shut door is kicked
@@ -83,17 +63,12 @@ namespace WeaponBash
             {
                 var h = _buffer[i];
                 if (h.collider == null) continue;
-                var door = h.collider.GetComponentInParent(_doorType);
+                var door = h.collider.GetComponentInParent<Door>();
                 if (door == null) continue;
 
-                string state = Convert.ToString(PlayerMotion.Get(door, "DoorState"));
-                if (string.IsNullOrEmpty(state))
-                {
-                    return false;
-                }
-
-                bool locked = state == "Locked";
-                if (state != "Shut" && !locked) return false; // already open or moving
+                var state = door.DoorState;
+                bool locked = state == EDoorState.Locked;
+                if (state != EDoorState.Shut && !locked) return false; // already open or moving
 
                 Vector3 position = ((Component)player).transform.position;
 
@@ -110,15 +85,16 @@ namespace WeaponBash
                     kicked = door;
                     return true;
                 }
-                catch
+                catch (Exception e)
                 {
+                    Il2Cpp.WarnOnce("KickOpen failed", e);
                     return false;
                 }
             }
             return false;
         }
 
-        private static readonly RaycastHit[] _buffer = new RaycastHit[256];
+        private static readonly Il2CppStructArray<RaycastHit> _buffer = new Il2CppStructArray<RaycastHit>(256);
         private const float BodyGap = 0.45f, Back = 0.4f;
         private static readonly float[] Heights = { 0.5f, 1.2f };
 
@@ -137,7 +113,7 @@ namespace WeaponBash
             {
                 var col = _buffer[i].collider;
                 if (col == null) continue;
-                var door = col.GetComponentInParent(_doorType);
+                var door = col.GetComponentInParent<Door>();
                 if (door != null) return IsClosed(door) ? door : null;
             }
             return null;
@@ -154,15 +130,15 @@ namespace WeaponBash
             for (int i = 0; i < count; i++)
             {
                 var col = _buffer[i].collider;
-                if (col != null && col.GetComponentInParent(_doorType) != null) return true;
+                if (col != null && col.GetComponentInParent<Door>() != null) return true;
             }
             return false;
         }
 
         private static bool IsClosed(Component door)
         {
-            string state = Convert.ToString(PlayerMotion.Get(door, "DoorState"));
-            return state == "Shut" || state == "Locked";
+            var door2 = door.TryCast<Door>();
+            return door2 != null && (door2.DoorState == EDoorState.Shut || door2.DoorState == EDoorState.Locked);
         }
 
         /// <summary>
@@ -184,7 +160,7 @@ namespace WeaponBash
                     var h = _buffer[i];
                     // A distance of zero means the cast started inside it, which gives no usable position.
                     if (h.collider == null || h.distance <= 0f) continue;
-                    var door = h.collider.GetComponentInParent(_doorType);
+                    var door = h.collider.GetComponentInParent<Door>();
                     if (door == null || !IsClosed(door)) continue;
 
                     float room = h.distance - Back + Radius - BodyGap;

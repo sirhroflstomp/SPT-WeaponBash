@@ -6,25 +6,19 @@ using EFT;
 
 namespace WeaponBash
 {
-    /// <summary>
-    /// Every type in the game's main assembly, listed once. Asking the assembly for its types is slow (tens of
-    /// thousands of them), and several parts of this mod look things up by name, so they all share this one list.
-    /// It is built on a background thread while the game starts, so nothing waits for it in a raid.
-    /// </summary>
+    /// <summary>The game's types, listed once, for the few things still looked up by name.</summary>
     internal static class GameTypes
     {
-        private static readonly Lazy<Type[]> _all = new Lazy<Type[]>(Load, LazyThreadSafetyMode.ExecutionAndPublication);
+        private static readonly Lazy<Type[]> _all = new Lazy<Type[]>(Load, LazyThreadSafetyMode.None);
 
         internal static Type[] All { get { return _all.Value; } }
 
-        /// <summary>Starts building the list in the background.</summary>
-        internal static void WarmUp()
+        internal static Type Find(string name)
         {
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                try { var ignored = _all.Value; }
-                catch { /* it will be built on first use instead */ }
-            });
+            foreach (var t in All)
+                if (t.Name == name && !t.IsNested) return t;
+            Il2Cpp.WarnOnce("Game type not found: " + name);
+            return null;
         }
 
         private static Type[] Load()

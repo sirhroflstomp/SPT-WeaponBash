@@ -32,7 +32,7 @@ namespace WeaponBash
         internal static void Step(Player player)
         {
             if (_player == null) return;
-            if (!ReferenceEquals(player, _player)) { _player = null; return; }
+            if (!Il2Cpp.Same(player, _player)) { _player = null; return; }
 
             float t = Time.time - _start;
             float k = 0f;

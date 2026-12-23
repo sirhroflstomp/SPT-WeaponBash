@@ -15,32 +15,18 @@ namespace WeaponBash
     {
         private const float StillSpeed = 1f;
 
-        private static object _owner;
+        private static GamePlayerOwner _owner;
         private static Player _ownerFor;
-        private static Type _ownerType;
-        private static bool _ownerSearched;
         private static MethodInfo _getActions;
         private static bool _actionsSearched;
 
-        /// <summary>
-        /// The prompt belongs to the player's GamePlayerOwner. The input hooks never handed it over in testing,
-        /// so it is looked up: first on the player object, then anywhere in the scene. Once per raid.
-        /// </summary>
+        /// <summary>The prompt belongs to the player's GamePlayerOwner. Looked up once per raid.</summary>
         private static void FindOwner(Player player)
         {
-            if (ReferenceEquals(player, _ownerFor) && _owner as UnityEngine.Object != null) return;
+            if (Il2Cpp.Same(player, _ownerFor) && _owner != null) return;
             _ownerFor = player;
-            _owner = null;
-
-            if (!_ownerSearched)
-            {
-                _ownerSearched = true;
-                _ownerType = GameTypes.All.FirstOrDefault(t => t.Name == "GamePlayerOwner");
-            }
-            if (_ownerType == null) return;
-
-            _owner = ((Component)player).GetComponent(_ownerType);
-            if (_owner as UnityEngine.Object == null) _owner = UnityEngine.Object.FindObjectOfType(_ownerType);
+            _owner = player.GetComponent<GamePlayerOwner>();
+            if (_owner == null) _owner = UnityEngine.Object.FindAnyObjectByType<GamePlayerOwner>();
         }
 
         internal static bool TryKick(Player player)
@@ -61,6 +47,7 @@ namespace WeaponBash
                 {
                     _actionsSearched = true;
                     _getActions = FindGetActions(door.GetType());
+                    if (_getActions == null) Il2Cpp.WarnOnce("Door action list not found: standing door kick is off");
                 }
                 if (_getActions == null) return false;
 
@@ -76,16 +63,17 @@ namespace WeaponBash
 
                     if (name.IndexOf("breach", StringComparison.OrdinalIgnoreCase) < 0
                         && name.IndexOf("kick", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    var run = PlayerMotion.Get(entry, "Action") as Delegate;
+                    var run = PlayerMotion.Get(entry, "Action") as Il2CppSystem.Action;
                     if (run == null || (disabled is bool && (bool)disabled)) continue;
 
-                    run.DynamicInvoke();
+                    run.Invoke();
                     return true;
                 }
                 return false;
             }
-            catch
+            catch (Exception e)
             {
+                Il2Cpp.WarnOnce("Standing door kick failed", e);
                 return false; // fall back to a normal bash
             }
         }
@@ -94,8 +82,9 @@ namespace WeaponBash
         private static MethodInfo FindGetActions(Type doorType)
         {
             const BindingFlags f = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-            return GameTypes.All.Where(t => t.Name == "InteractionContextHelper" || t.Name == "GetActionsClass")
-                .SelectMany(t => t.GetMethods(f))
+            var helper = GameTypes.Find("InteractionContextHelper");
+            if (helper == null) return null;
+            return helper.GetMethods(f)
                 .Where(m =>
                 {
                     var ps = m.GetParameters();

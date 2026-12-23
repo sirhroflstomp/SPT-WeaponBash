@@ -1,5 +1,6 @@
 using System.Reflection;
-using SPT.Reflection.Patching;
+using EFT.Interactive;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace WeaponBash
@@ -17,9 +18,9 @@ namespace WeaponBash
         }
 
         [PatchPostfix]
-        private static void Postfix(object __instance, object[] __args)
+        private static void Postfix(Door __instance, Vector3 __0)
         {
-            if (BashController.Instance != null) BashController.Instance.OnDoorKickedOpen(__instance as Component, __args);
+            if (BashController.Instance != null) BashController.Instance.OnDoorKickedOpen(__instance, __0);
         }
     }
 
@@ -32,9 +33,9 @@ namespace WeaponBash
         }
 
         [PatchPostfix]
-        private static void Postfix(object __instance, object[] __args)
+        private static void Postfix(Door __instance)
         {
-            if (BashController.Instance != null) BashController.Instance.OnDoorKickedOpen(__instance as Component, __args);
+            if (BashController.Instance != null) BashController.Instance.OnDoorKickedOpen(__instance, null);
         }
     }
 }

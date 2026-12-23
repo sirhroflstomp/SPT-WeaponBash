@@ -25,11 +25,12 @@ No melee weapon needed. Press the melee key and you shove the gun into whatever 
 - Charge into a shut door and you kick it open, carry on a little further, and hit anyone standing close behind it. A locked door shakes and holds, unless you allow strong charges to burst it open.
 - The charge holds the gun square across the target, like a barge, out to the right so the side of the gun leads. The barge itself is the hit: it damages whoever it runs into and nothing swings at the end. With a bayonet the gun is raised, rolled nearly onto its side and thrust forward towards the middle of the screen, and the charge is the hit.
 - Grenades punch: with a grenade in hand the melee key throws a punch (and a sprint charge is a fist-first barge) instead of the quick knife swap.
-- Guns no more than 2 cells long (as they sit in your inventory, so a folded or removed stock counts, and barrel and muzzle attachments do not) use the one-handed pistol whip.
+- Guns no more than 2 cells long (as they sit in your inventory, so a folded or removed stock counts, and the barrel counts but muzzle attachments do not) use the one-handed pistol whip.
 - Anyone hit by a door breach, charge or standing kick, is concussed as well as hurt.
 - With a knife or other melee weapon in hand, the melee key swings it as normal, and after a sprint it charges too.
 
 **Bayonets (FIX BAYONETS!)**
+- A faint white flash shows when your sprint reaches full momentum. It can be turned off or faded in the F12 menu.
 - With a bayonet fixed to the gun in your hands, the melee key does a barrel prod with the bayonet instead of a bash, for the bayonet's own stab damage. FIX BAYONETS' own stab button does the same prod.
 - A sprint charge with a bayonet is a bayonet charge: the prod is driven further and the strike and contact damage are multiplied (2x by default).
 - FIX BAYONETS is optional. This is a patch that switches on only when that mod is installed. Without it nothing changes.
@@ -47,7 +48,7 @@ No melee weapon needed. Press the melee key and you shove the gun into whatever 
 
 To build it yourself instead, see below.
 
-You need SPT 4.1.x. The mod finds most of what it needs in the game by name, so a game update is less likely to break it, but it is built and tested against 4.1.
+This version needs SPT 5.0. For SPT 4.1.x use WeaponBash 1.13.0. The mod finds most of what it needs in the game by name, so a game update is less likely to break it, but check it again after each game update.
 
 The first time you press your melee key while standing still, the mod learns which key it is. That is what lets the bash work while moving. If it can't work it out, set `Fallback bash key` in the config.
 
@@ -65,7 +66,7 @@ Everything is in the BepInEx config menu (or `BepInEx/config/com.sirhroflstomp.w
 
 ## Building
 
-You need the .NET SDK and a copy of SPT.
+You need the .NET 10 SDK and an SPT 5.0 folder that has been launched once. `build.ps1 -GameDir "C:\Path\To\SPT5"` builds and saves the output to `build.log`.
 
 ```
 dotnet build -c Release /p:GameDir="C:\Path\To\SPT"
