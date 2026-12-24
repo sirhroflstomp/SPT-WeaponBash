@@ -10,6 +10,8 @@ Port to SPT 5.0 (IL2CPP, BepInEx 6, .NET 10).
 - Bot unjamming and the sound search no longer use coroutines.
 - Failures are now logged once instead of being swallowed.
 - A faint white flash marks full sprint momentum, with an on/off switch and an opacity setting.
+- After a charge you skid to a stop, and a short cooldown passes before the next run-up.
+- Charging smashes glass in the way.
 - A gun's barrel now counts towards its length, so long-barrelled guns no longer get the overhead pistol whip.
 
 ## 1.13.0

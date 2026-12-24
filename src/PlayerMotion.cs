@@ -97,11 +97,16 @@ namespace WeaponBash
             {
                 var mc = Get(p, "MovementContext");
                 if (mc == null) return;
-                var m = mc.GetType().GetMethod("EnableSprint", Any, null, new[] { typeof(bool) }, null);
-                if (m == null) return;
-                m.Invoke(mc, new object[] { false });
+                var m = mc.GetType().GetMethods(Any)
+                    .Where(x => x.Name == "EnableSprint" && x.GetParameters().Length > 0 && x.GetParameters()[0].ParameterType == typeof(bool))
+                    .OrderBy(x => x.GetParameters().Length).FirstOrDefault();
+                if (m == null) { Il2Cpp.WarnOnce("EnableSprint not found: a charge cannot end your sprint"); return; }
+                var args = m.GetParameters().Select(x => x.ParameterType == typeof(bool) || !x.HasDefaultValue
+                    ? (x.ParameterType.IsValueType ? Activator.CreateInstance(x.ParameterType) : null)
+                    : x.DefaultValue).ToArray();
+                m.Invoke(mc, args);
             }
-            catch { }
+            catch (Exception e) { Il2Cpp.WarnOnce("Stopping the sprint failed", e); }
         }
 
         /// <summary>Total carried weight in kg, or -1 if it can't be read.</summary>

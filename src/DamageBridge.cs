@@ -93,7 +93,7 @@ namespace WeaponBash
                 var bpc = col.GetComponent<BodyPartCollider>() ?? col.GetComponentInParent<BodyPartCollider>();
                 if (bpc == null)
                 {
-                    if (col.GetComponentInParent<BallisticCollider>() != null) break; // solid cover in the way
+                    if (!IsGlass(col) && col.GetComponentInParent<BallisticCollider>() != null) break; // solid cover in the way
                     continue;
                 }
 
@@ -109,6 +109,46 @@ namespace WeaponBash
                 return ok;
             }
             return false;
+        }
+
+        private static int _glassLayer = -2;
+
+        private static bool IsGlass(Collider col)
+        {
+            if (_glassLayer == -2) _glassLayer = LayerMask.NameToLayer("TransparentCollider");
+            return col.gameObject.layer == _glassLayer;
+        }
+
+        /// <summary>
+        /// Breaks the glass a charge is about to run into, once per pane, at head and waist height.
+        /// True if anything was hit.
+        /// </summary>
+        internal static bool ChargeSmash(Player player, Item weapon, Vector3 eye, Vector3 dir, HashSet<IntPtr> done)
+        {
+            if (!Plugin.ObjectReaction.Value) return false;
+            const float radius = 0.3f, reach = 1.2f;
+            bool any = false;
+
+            foreach (float drop in new[] { 0f, 0.7f })
+            {
+                Vector3 origin = eye + Vector3.down * drop;
+                int count = Probe.Sphere(_hits, origin - dir * radius, radius, dir, reach + radius, Probe.KnifeMask);
+                for (int i = 0; i < count; i++)
+                {
+                    var h = _hits[i];
+                    var col = h.collider;
+                    if (col == null || !IsGlass(col) || col.transform.IsChildOf(((Component)player).transform)) continue;
+                    var bc = col.GetComponent<BallisticCollider>() ?? col.GetComponentInParent<BallisticCollider>();
+                    if (bc == null || !done.Add(col.Pointer)) continue;
+
+                    Vector3 point = h.distance <= 0f ? col.ClosestPoint(origin) : h.point;
+                    Vector3 normal = h.distance <= 0f ? -dir : h.normal;
+                    Apply(player, weapon, bc, col, point, normal, dir, origin, Plugin.ObjectDamage.Value, Plugin.ObjectDamageType.Value, Plugin.Penetration.Value);
+                    Feedback.EnvironmentHit(bc, point, normal);
+                    any = true;
+                }
+            }
+            return any;
         }
 
         private static int _wallMask = -2;

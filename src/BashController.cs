@@ -216,6 +216,7 @@ namespace WeaponBash
             Safe("Sprint tracking", () => TrackSprint(p));
             Safe("Momentum cue", () => FullMomentum.Step(_sprintTime)); // before a charge resets the run-up
             Safe("Charge", () => StepCharge(p));
+            Safe("Charge slide", () => StepSlide(p));
 
             if (Plugin.BashKeyDown())
             {
@@ -241,7 +242,8 @@ namespace WeaponBash
         [HideFromIl2Cpp]
         private void TrackSprint(Player p)
         {
-            if (!Plugin.SprintCharge.Value) { _sprintTime = 0f; return; }
+            // No run-up builds while the last charge is cooling down.
+            if (!Plugin.SprintCharge.Value || _chargeRunning || Time.time < _chargeReadyAt) { _sprintTime = 0f; return; }
 
             if (PlayerMotion.IsSprinting(p))
             {
@@ -270,6 +272,9 @@ namespace WeaponBash
             if (_meleeCharge && _swingPending && SwingMelee(p)) _swingPending = false;
 
             var cam = p.CameraPosition;
+
+            if (cam != null && DamageBridge.ChargeSmash(p, _chargeItem, cam.position, _chargeDir, _contacted) && !_meleeCharge)
+                Wear(_chargeItem);
 
             if (cam != null && (Plugin.ChargeContactDamage.Value > 0f || _bargeStrike))
             {
@@ -301,7 +306,7 @@ namespace WeaponBash
             float t = Mathf.Clamp01((Time.time - _chargeStart) / _chargeDuration);
             if (_charging)
             {
-                float eased = t * t * (3f - 2f * t);
+                float eased = t * t * (2f - t);
                 float delta = _chargeDistance * eased - _chargeMoved;
                 if (delta > 0.0001f)
                 {
@@ -422,7 +427,7 @@ namespace WeaponBash
         {
             _charging = false;
             _doorsAhead = false;
-            if (!Plugin.SprintCharge.Value || _sprintTime < Plugin.ChargeMinSprint.Value) return false;
+            if (!Plugin.SprintCharge.Value || _sprintTime < Plugin.ChargeMinSprint.Value || Time.time < _chargeReadyAt) return false;
 
             float sprintT = Mathf.Clamp01(_sprintTime / Plugin.ChargeFullSprint.Value);
             float kg = PlayerMotion.TotalWeightKg(player);
@@ -456,6 +461,7 @@ namespace WeaponBash
 
             if (_charging && Plugin.StopSprintOnCharge.Value) PlayerMotion.StopSprint(player);
             _sprintTime = 0f; // the next charge needs a fresh run-up
+            if (_charging) _chargeRunning = true;
             return _charging;
         }
 
@@ -834,6 +840,44 @@ namespace WeaponBash
         }
 
         private int _posedFrame = -1;
+
+        // ------------------------------------------------------------------ the skid after a charge
+
+        private const float SlideTime = 0.45f;
+        private bool _chargeRunning;
+        private float _slideStart = -10f, _slideDistance, _slideMoved, _chargeReadyAt;
+        private Vector3 _slideDir;
+        private Player _slider;
+
+        [HideFromIl2Cpp]
+        internal bool IsSliding(Player player) => Time.time - _slideStart < SlideTime && Il2Cpp.Same(player, _slider);
+
+        /// <summary>Once a charge is over: stop the sprint, skid on a little, and hold off the next charge.</summary>
+        [HideFromIl2Cpp]
+        private void StepSlide(Player p)
+        {
+            if (_chargeRunning && !_charging && _extraTotal <= 0f)
+            {
+                _chargeRunning = false;
+                _slider = p;
+                _slideDir = _chargeDir;
+                _slideStart = Time.time;
+                _slideDistance = Plugin.ChargeSlide.Value * Mathf.Lerp(0.5f, 1f, _chargeMomentum);
+                _slideMoved = 0f;
+                _chargeReadyAt = Time.time + Plugin.ChargeCooldown.Value;
+            }
+
+            if (!IsSliding(p)) return;
+            PlayerMotion.StopSprint(p);
+
+            float left = 1f - Mathf.Clamp01((Time.time - _slideStart) / SlideTime);
+            float delta = _slideDistance * (1f - left * left) - _slideMoved;
+            if (delta <= 0.0001f) return;
+
+            float step = DoorBash.ClearDistance(p, _slideDir, delta); // never through a closed door
+            if (step > 0.0001f) PlayerMotion.Move(p, _slideDir * step, Time.deltaTime);
+            _slideMoved += delta;
+        }
 
         [HideFromIl2Cpp]
         private void BeforeRender()

@@ -66,6 +66,7 @@ namespace WeaponBash
         internal static ConfigEntry<float> ChargeMaxDistance;
         internal static ConfigEntry<float> ChargeContactDamage;
         internal static ConfigEntry<bool> StopSprintOnCharge;
+        internal static ConfigEntry<float> ChargeSlide, ChargeCooldown;
         internal static ConfigEntry<bool> MeleeCharge;
         internal static ConfigEntry<bool> ChargeJamsWeapon;
         internal static ConfigEntry<string> JamType;
@@ -201,6 +202,8 @@ namespace WeaponBash
             ChargeMinDistance = Config.Bind(charge, "Lunge distance, shortest (m)", 0.8f, Range("How far you lunge after a short sprint.", 0f, 10f));
             ChargeMaxDistance = Config.Bind(charge, "Lunge distance, longest (m)", 3f, Range("How far you lunge after a full sprint.", 0f, 10f));
             ChargeContactDamage = Config.Bind(charge, "Contact damage", 30f, Range("Damage dealt to every enemy you run into during a charge, once per enemy. It is the same however strong the charge is. 0 turns it off.", 0f, 500f));
+            ChargeSlide = Config.Bind(charge, "Slide distance after charge (m)", 1.2f, Range("How far you skid before stopping after a full-strength charge. 0 stops you dead.", 0f, 3f));
+            ChargeCooldown = Config.Bind(charge, "Charge cooldown (s)", 2f, Range("How long after a charge before a new run-up can begin.", 0f, 15f));
             StopSprintOnCharge = Config.Bind(charge, "End sprint on charge", true, "Ends your sprint as the charge starts so the gun comes up out of the sprint pose. Turn this off if the lunge looks jerky.");
             MeleeCharge = Config.Bind(charge, "Charge with melee weapons", true, "With a knife or other melee weapon in hand, the melee key after a sprint charges too. Without a sprint it is just the normal swing.");
             ChargeJamsWeapon = Config.Bind(charge, "Panic attack at full strength", true, "Ramming an enemy with a full-strength charge gives them a panic attack, which jams the weapon they are holding.");
@@ -246,6 +249,7 @@ namespace WeaponBash
             // Door breaches: hit whoever stands behind the door at the moment it is kicked open.
             Hook(new DoorKickWithPositionPatch());
             Hook(new DoorKickSimplePatch());
+            Hook(new SlidePatch());
 
             // Only with FIX BAYONETS installed: take over its stab key. Without it nothing below this line exists.
             if (BayonetCompat.Present) BayonetCompat.GateBlocked = Hook(new BayonetStabGatePatch());
