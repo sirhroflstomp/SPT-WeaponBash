@@ -133,9 +133,22 @@ namespace WeaponBash
 
         // ------------------------------------------------------------------ swing whoosh
 
+        /// <summary>A short grunt in the player's own voice.</summary>
+        internal static void Grunt(Player player)
+        {
+            if (!Plugin.SwingGrunt.Value) return;
+            try
+            {
+                var speaker = player.Speaker;
+                if (speaker != null)
+                    speaker.Play(EPhraseTrigger.OnBeingHurt, player.HealthStatus, true, new Il2CppSystem.Nullable<int>());
+            }
+            catch (Exception e) { Il2Cpp.WarnOnce("Grunt failed", e); }
+        }
+
         internal static void Swing(Player player)
         {
-            if (!Plugin.SwingSound.Value) return;
+            Grunt(player);
             try
             {
                 var clip = PickSwingClip();
@@ -144,7 +157,6 @@ namespace WeaponBash
                     return;
                 }
 
-                float vol = Plugin.SwingVolume.Value;
                 Resolve();
 
                 var hc = player.HandsController;
@@ -157,14 +169,14 @@ namespace WeaponBash
                     if (m != null)
                     {
                         var ps = m.GetParameters();
-                        m.Invoke(sp, new object[] { clip, Convert.ChangeType(30, ps[1].ParameterType), Convert.ChangeType(vol, ps[2].ParameterType) });
+                        m.Invoke(sp, new object[] { clip, Convert.ChangeType(30, ps[1].ParameterType), Convert.ChangeType(1f, ps[2].ParameterType) });
                         return;
                     }
                 }
 
                 // Fallback: plain Unity playback, which ignores the game's volume mixer.
                 var cam = player.CameraPosition;
-                if (cam != null) AudioSource.PlayClipAtPoint(clip, cam.position + cam.forward * 0.3f, Mathf.Clamp01(vol));
+                if (cam != null) AudioSource.PlayClipAtPoint(clip, cam.position + cam.forward * 0.3f, 1f);
             }
             catch (Exception e) { Il2Cpp.WarnOnce("Swing sound failed", e); }
         }
@@ -179,8 +191,6 @@ namespace WeaponBash
         /// </summary>
         internal static void PrepareSounds(Player player)
         {
-            if (!Plugin.SwingSound.Value) return;
-
             if (!Il2Cpp.Same(player, _soundOwner))
             {
                 _soundOwner = player;
@@ -207,14 +217,14 @@ namespace WeaponBash
         private static int _scanIndex;
         private static readonly List<AudioClip> _found = new List<AudioClip>();
 
+        /// <summary>Goes through the loaded sounds a few hundred a frame, so the search never causes a hitch.</summary>
         private static void StepScan()
         {
-            string filter = (Plugin.SwingClipName.Value ?? "").Trim();
             int end = Math.Min(_scanIndex + 256, _scan.Length);
             for (; _scanIndex < end; _scanIndex++)
             {
                 var clip = _scan[_scanIndex];
-                if (clip != null && NameMatches(clip.name, filter)) _found.Add(clip);
+                if (clip != null && IsSwing(clip.name)) _found.Add(clip);
             }
             if (_scanIndex < _scan.Length) return;
 
@@ -224,16 +234,14 @@ namespace WeaponBash
                 if (c.loadState == AudioDataLoadState.Unloaded) c.LoadAudioData();
         }
 
-        private static bool NameMatches(string name, string filter)
+        private static bool IsSwing(string name)
         {
-            if (filter.Length > 0) return name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
             if (name.IndexOf("swing", StringComparison.OrdinalIgnoreCase) < 0) return false;
             return name.IndexOf("knife", StringComparison.OrdinalIgnoreCase) >= 0
                 || name.IndexOf("bayonet", StringComparison.OrdinalIgnoreCase) >= 0
                 || name.IndexOf("melee", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        /// <summary>Goes through the loaded sounds a few hundred a frame, so the search never causes a hitch.</summary>
         private static AudioClip PickSwingClip()
         {
             if (_clips.Length == 0) return null;

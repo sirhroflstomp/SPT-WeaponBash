@@ -31,7 +31,7 @@ namespace WeaponBash
         /// </summary>
         private static void LearnKey()
         {
-            if (!Plugin.PollMeleeKey.Value || Plugin.BashKey.Value.MainKey != KeyCode.None) return;
+            if (Plugin.BashKey.Value.MainKey != KeyCode.None) return;
 
             KeyCode learned;
             bool known = Plugin.TryGetPollKey(out learned);
@@ -52,7 +52,7 @@ namespace WeaponBash
         /// <summary>Returns false when the game must not see the command, so it does not draw the knife.</summary>
         internal static bool Handle(ECommand command)
         {
-            if (!Plugin.Enabled.Value || !Plugin.ReplaceGameMelee.Value) return true;
+            if (!Plugin.Enabled.Value) return true;
             if (command != ECommand.QuickKnifeKick) return true;
 
             LearnKey();
@@ -62,7 +62,10 @@ namespace WeaponBash
             if (!(player.HandsController is Player.FirearmController) && !BashController.IsGrenade(player))
             {
                 // A melee weapon swings (and charges after a sprint). Anything else keeps the game's own quick kick.
-                if (BashController.IsMelee(player)) BashController.Instance?.TryMeleeCharge(player);
+                var bash = BashController.Instance;
+                if (bash == null || !BashController.IsMelee(player)) return true;
+                if (bash.RunBlocks(player)) return false;
+                bash.TryMeleeCharge(player);
                 return true;
             }
 

@@ -26,12 +26,18 @@ namespace WeaponBash
         [PatchPrefix]
         private static bool Prefix(Player __instance)
         {
-            if (!Plugin.Enabled.Value || !Plugin.ReplaceGameMelee.Value) return true;
+            if (!Plugin.Enabled.Value) return true;
 
             var player = BashController.MainPlayer();
             if (player == null || !Il2Cpp.Same(__instance, player)) return true;
 
-            if (BashController.IsMelee(player)) { BashController.Instance?.TryMeleeCharge(player); return true; }
+            if (BashController.IsMelee(player))
+            {
+                var bash = BashController.Instance;
+                if (bash != null && bash.RunBlocks(player)) return false;
+                bash?.TryMeleeCharge(player);
+                return true;
+            }
 
             // Only replace it while a gun or a grenade is in hand. Meds and so on keep the game's quick kick.
             if (!(player.HandsController is Player.FirearmController) && !BashController.IsGrenade(player)) return true;

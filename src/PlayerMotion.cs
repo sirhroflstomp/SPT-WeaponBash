@@ -61,12 +61,16 @@ namespace WeaponBash
         {
             if (p == null) return false;
 
-            // Not sprinting is the usual answer, and this runs every frame: ask the game directly first, so that
-            // case costs nothing. Only a sprint goes on to the slower lookups below.
+            // This runs every frame, so ask the game directly. The slower lookups below are only for when that fails.
             try
             {
                 var context = p.MovementContext;
-                if (context != null && !context.IsSprintEnabled) return false;
+                if (context != null)
+                {
+                    if (!context.IsSprintEnabled) return false;
+                    Vector3 velocity = p.Velocity;
+                    return velocity.x * velocity.x + velocity.z * velocity.z > 1.5f * 1.5f;
+                }
             }
             catch { }
 
@@ -95,16 +99,8 @@ namespace WeaponBash
         {
             try
             {
-                var mc = Get(p, "MovementContext");
-                if (mc == null) return;
-                var m = mc.GetType().GetMethods(Any)
-                    .Where(x => x.Name == "EnableSprint" && x.GetParameters().Length > 0 && x.GetParameters()[0].ParameterType == typeof(bool))
-                    .OrderBy(x => x.GetParameters().Length).FirstOrDefault();
-                if (m == null) { Il2Cpp.WarnOnce("EnableSprint not found: a charge cannot end your sprint"); return; }
-                var args = m.GetParameters().Select(x => x.ParameterType == typeof(bool) || !x.HasDefaultValue
-                    ? (x.ParameterType.IsValueType ? Activator.CreateInstance(x.ParameterType) : null)
-                    : x.DefaultValue).ToArray();
-                m.Invoke(mc, args);
+                var context = p.MovementContext;
+                if (context != null) context.EnableSprint(false);
             }
             catch (Exception e) { Il2Cpp.WarnOnce("Stopping the sprint failed", e); }
         }

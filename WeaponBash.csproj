@@ -11,13 +11,18 @@
     <PluginsDir>$(GameDir)\BepInEx\plugins</PluginsDir>
     <Interop>$(GameDir)\BepInEx\interop</Interop>
     <!-- Keep this the same as Plugin.Version in src/Plugin.cs. tools/package.ps1 checks that they agree. -->
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <Authors>sirhroflstomp</Authors>
     <Product>WeaponBash</Product>
     <Description>Turns the melee key into a weapon bash and adds a sprint charge (client mod for SPT 5.0).</Description>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
+
+  <!-- The source is in src/. The .cs files beside this project are from 1.0.0. -->
+  <ItemGroup>
+    <Compile Remove="*.cs" />
+  </ItemGroup>
 
   <!-- Built against the SPT 5.0 install. BepInEx writes the interop assemblies on the game's first launch. -->
   <ItemGroup>

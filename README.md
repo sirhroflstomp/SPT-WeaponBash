@@ -10,8 +10,10 @@ No melee weapon needed. Press the melee key and you shove the gun into whatever 
 - Pistol whip, barrel shove or buttstroke, depending on the gun. Small, ergonomic guns hit harder and swing faster than heavy ones. Pistols are swung one-handed from overhead.
 - Your arms move with the gun, and the bash has a swing sound and proper hit effects.
 - It breaks glass and sets off other things that react to a hit.
-- It always stays weaker than a real melee weapon, and costs a little stamina.
-- It works while walking and sprinting.
+- Shotguns always buttstroke, and no two buttstrokes look quite the same.
+- It always stays weaker than a real melee weapon, and costs a little arm stamina. With none left you can only shove slowly.
+- It works while standing and walking. While running, the melee key waits until you have run far enough to charge.
+- Your character grunts with each swing. This can be turned off.
 - Each hit takes a little off your gun's durability.
 
 **Doors**
@@ -19,7 +21,8 @@ No melee weapon needed. Press the melee key and you shove the gun into whatever 
 - Hitting a door jolts your view.
 
 **Sprint charge**
-- Bash after a good sprint and you lunge forward and hit harder. Sprint time and how much you are carrying decide how strong it is.
+- Bash after a good sprint and you lunge forward and hit harder. Sprint time and how much you are carrying decide how strong it is. It takes more arm stamina than a bash.
+- A faint white flash shows when your sprint reaches full momentum. It can be turned off or faded in the F12 menu.
 - Running into an enemy during a charge deals flat damage to them.
 - A charge at full strength (5 seconds of sprinting by default) gives the enemy a panic attack, which jams the weapon in their hands. Bots clear the jam themselves after a few seconds.
 - Charge into a shut door and you kick it open, carry on a little further, and hit anyone standing close behind it. A locked door shakes and holds, unless you allow strong charges to burst it open.
@@ -27,10 +30,9 @@ No melee weapon needed. Press the melee key and you shove the gun into whatever 
 - Grenades punch: with a grenade in hand the melee key throws a punch (and a sprint charge is a fist-first barge) instead of the quick knife swap.
 - Guns no more than 2 cells long (as they sit in your inventory, so a folded or removed stock counts, and the barrel counts but muzzle attachments do not) use the one-handed pistol whip.
 - Anyone hit by a door breach, charge or standing kick, is concussed as well as hurt.
-- With a knife or other melee weapon in hand, the melee key swings it as normal, and after a sprint it charges too.
+- With a knife or other melee weapon in hand, the melee key swings it as normal, and after a sprint it charges with a stab.
 
 **Bayonets (FIX BAYONETS!)**
-- A faint white flash shows when your sprint reaches full momentum. It can be turned off or faded in the F12 menu.
 - With a bayonet fixed to the gun in your hands, the melee key does a barrel prod with the bayonet instead of a bash, for the bayonet's own stab damage. FIX BAYONETS' own stab button does the same prod.
 - A sprint charge with a bayonet is a bayonet charge: the prod is driven further and the strike and contact damage are multiplied (2x by default).
 - FIX BAYONETS is optional. This is a patch that switches on only when that mod is installed. Without it nothing changes.
@@ -59,9 +61,9 @@ Everything is in the BepInEx config menu (or `BepInEx/config/com.sirhroflstomp.w
 1. **General**: on/off switch, the melee key.
 2. **Damage**: how hard a bash hits, armor penetration, reach, and how much ergonomics matter compared to weight.
 3. **Timing**: how long a bash takes, the cooldown and the stamina cost.
-4. **Animation**: the shove and swing styles.
-5. **Sprint charge**: the charge itself, contact damage, panic attacks, doors and bot jams.
-6. **Feedback**: door aim punch, swing sound and how objects react to hits.
+4. **Animation**: the shove and swing styles, and where the gun is held during a charge.
+5. **Sprint charge**: the charge itself, contact damage, panic attacks, doors and how long bots take to clear a jam.
+6. **Feedback**: door aim punch and the swing grunt.
 7. **Bayonet and turret compatibility**: bayonet prod, its damage, extra reach, bayonet charge damage and the turret block.
 
 ## Building

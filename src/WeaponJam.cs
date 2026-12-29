@@ -27,7 +27,7 @@ namespace WeaponBash
             Item weapon;
             if (!JamWeapon(victim, out weapon)) return false;
 
-            if (Plugin.BotsUnjam.Value && BashController.Instance != null)
+            if (BashController.Instance != null)
             {
                 float delay = Plugin.BotUnjamTime.Value * UnityEngine.Random.Range(0.7f, 1.3f);
                 BashController.Instance.ScheduleUnjam(victim, weapon, delay);
@@ -51,7 +51,7 @@ namespace WeaponBash
                     return false;
                 }
 
-                if (!SetState(state, Plugin.JamType.Value.Trim())) return false;
+                if (!SetState(state, "Jam")) return false;
 
                 jammed = weapon;
                 Jammed.Add(weapon.Pointer);

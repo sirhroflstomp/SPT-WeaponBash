@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace WeaponBash
@@ -13,19 +14,24 @@ namespace WeaponBash
         private static float _flashStart = -10f;
         private static Texture2D _vignette;
 
+        internal static MomentumFlash Flash;
+
         internal static void Step(float sprintTime)
         {
             if (!Plugin.SprintCharge.Value || sprintTime < Plugin.ChargeFullSprint.Value) { _fired = false; return; }
             if (_fired) return;
             _fired = true;
 
-            if (Plugin.FullMomentumFlash.Value) _flashStart = Time.time;
+            if (!Plugin.FullMomentumFlash.Value || Flash == null) return;
+            _flashStart = Time.time;
+            Flash.enabled = true;
         }
 
         internal static void Draw()
         {
             float t = Time.time - _flashStart;
-            if (t < 0f || t > Length || Event.current.type != EventType.Repaint) return;
+            if (t < 0f || t > Length) { Flash.enabled = false; return; }
+            if (Event.current.type != EventType.Repaint) return;
             if (_vignette == null) _vignette = MakeVignette();
 
             float alpha = t < FadeIn ? t / FadeIn : 1f - (t - FadeIn) / (Length - FadeIn);
@@ -51,6 +57,25 @@ namespace WeaponBash
                 }
             tex.Apply();
             return tex;
+        }
+    }
+
+    /// <summary>Draws the flash. Unity calls OnGUI several times a frame, so this is only switched on while one is showing.</summary>
+    internal class MomentumFlash : MonoBehaviour
+    {
+        public MomentumFlash(IntPtr pointer) : base(pointer) { }
+
+        private void Awake()
+        {
+            FullMomentum.Flash = this;
+            useGUILayout = false;
+            enabled = false;
+        }
+
+        private void OnGUI()
+        {
+            try { FullMomentum.Draw(); }
+            catch (Exception e) { Il2Cpp.WarnOnce("Vignette failed", e); enabled = false; }
         }
     }
 }

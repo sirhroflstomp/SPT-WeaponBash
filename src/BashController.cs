@@ -31,6 +31,11 @@ namespace WeaponBash
 
         private const float MeleeChargeTime = 0.6f;
         private const float ContactReach = 0.9f;
+        private const float GrenadePunchDamage = 10f;
+
+        // With no arm stamina left there is only a slow, weak shove. A charge takes more out of the arms than a bash.
+        private const float TiredDuration = 1.25f, TiredDamage = 0.5f;
+        private const float ChargeStamina = 2.5f;
 
         // A pose is an offset in camera space (x right, y up, z forward, in metres) plus a rotation in degrees
         // (x pitch with + muzzle down, y yaw with + muzzle right, z roll). Off is only used by the overhead
@@ -48,29 +53,43 @@ namespace WeaponBash
 
         // Buttstroke: the muzzle is thrown back past the off-hand side so the stock points at the target, then the
         // stock is driven straight in. Most of the turn happens in the wind-up, so the hit is a thrust, not a sweep.
-        private static Pose ButtWind => new Pose
+        // Every one is a little different (see VaryButtstroke).
+        private float _buttTurn, _buttLift, _buttThrust, _buttPivot, _buttRoll;
+
+        private Pose ButtWind => new Pose
         {
             Pos = new Vector3(0.02f, -0.04f, -0.10f),
-            Euler = new Vector3(-Plugin.ButtTilt.Value * 0.7f, -Plugin.ButtTurn.Value * 0.8f, 12f)
+            Euler = new Vector3(-_buttLift * 0.7f, -_buttTurn * 0.8f, _buttRoll * 0.67f)
         };
-        private static Pose ButtHit => new Pose
+        private Pose ButtHit => new Pose
         {
-            Pos = new Vector3(-0.10f, 0.02f, Plugin.ButtThrust.Value),
-            Euler = new Vector3(-Plugin.ButtTilt.Value, -Plugin.ButtTurn.Value, 18f)
+            Pos = new Vector3(-0.10f, 0.02f, _buttThrust),
+            Euler = new Vector3(-_buttLift, -_buttTurn, _buttRoll)
         };
 
-        // Charge: the gun is swung square across the body, parallel to what it hits, and rammed forward like a barge.
-        // It is moved to the right (see the pivot in ApplyBash) so the side of the gun meets the door, not the stock.
-        private static Pose SideWind => new Pose
+        /// <summary>Picks the angles for the next buttstroke, so that no two swings look quite the same.</summary>
+        [HideFromIl2Cpp]
+        private void VaryButtstroke()
         {
-            Pos = new Vector3(0.06f + Plugin.ChargeShift.Value, -0.04f, -0.12f),
-            Euler = new Vector3(-4f, Plugin.ChargeTurn.Value * 0.3f, 10f)
-        };
-        private static Pose SideHit => new Pose
-        {
-            Pos = new Vector3(-0.04f + Plugin.ChargeShift.Value, 0f, 0.24f),
-            Euler = new Vector3(2f, -Plugin.ChargeTurn.Value, -6f)
-        };
+            _buttTurn = 65f + UnityEngine.Random.Range(-7f, 7f);
+            _buttLift = 20f + UnityEngine.Random.Range(-6f, 6f);
+            _buttRoll = 18f + UnityEngine.Random.Range(-5f, 5f);
+            _buttThrust = 0.22f + UnityEngine.Random.Range(-0.025f, 0.025f);
+            _buttPivot = 0.12f + UnityEngine.Random.Range(-0.02f, 0.02f);
+        }
+
+        // Charge: the gun is held square across the view, muzzle to the left, and its side is rammed forward. Guns are
+        // carried very differently while sprinting and a charge starts straight out of that, so this is not an offset
+        // like the other styles: the middle of the gun is brought to a set spot in front of the camera (see BargeOffset).
+        private const float NearestHold = 0.1f;    // it is never pulled closer to the camera than this
+        private const float ShoulderMargin = 0.14f; // the sleeve reaches past the joint
+        private Vector3 _gunMiddle;                 // the middle of the gun, in the weapon root's own space
+        private const float PistolDrop = 0.04f;     // pistols are held a little lower
+        private Transform[] _shoulders;
+        private Transform _view;                    // the camera itself; the player's CameraPosition can differ from it
+        private float _drop;
+        private Vector2 _viewEdge;                  // how far the screen reaches sideways and up, per metre of distance
+        private float _bargeAmount;
 
         // Bayonet charge: the gun is raised, turned nearly onto its side and thrust forward, its tip pointing in
         // towards the middle of the screen. The whole charge is the hit, as with the side-on barge.
@@ -138,8 +157,6 @@ namespace WeaponBash
         // Melee weapon swing state
         private float _lastMeleeSwing = -10f;
         private bool _swingPending;
-        private static MethodInfo _kickMethod;
-        private static Type _kickType;
 
         // The weapon root comes first, then the two collarbones so the arms travel with the gun.
         private Transform[] _targets;
@@ -156,25 +173,50 @@ namespace WeaponBash
         private readonly List<Behaviour> _drivenBeams = new List<Behaviour>();
         private readonly List<Component> _drivenCombos = new List<Component>();
 
+        // The work done every frame, kept in one list so nothing is allocated for it while playing.
+        private (string Name, Action<Player> Run)[] _steps;
+
         private void Awake()
         {
             Instance = this;
+            _steps = new (string, Action<Player>)[]
+            {
+                ("Unjam", p => StepUnjams()),
+                ("Held gun unjam", WeaponJam.ClearIfHeld),
+                ("Aim punch", AimPunch.Step),
+                ("Sound search", Feedback.PrepareSounds),
+                ("Sprint tracking", TrackSprint),
+                ("Momentum cue", p => FullMomentum.Step(_sprintTime)), // before a charge resets the run-up
+                ("Charge", StepCharge),
+                ("Charge slide", StepSlide)
+            };
             // Searching the game's types is slow, so it is done while loading rather than on the first swing.
             ResolveLaserTypes();
             DoorBash.Resolve();
             Feedback.Resolve();
         }
 
-        private void OnEnable()
+        private void OnDisable()
         {
+            StopPosing();
+            ReleaseBeams();
+        }
+
+        /// <summary>The render callback is only registered while a bash has something to pose.</summary>
+        [HideFromIl2Cpp]
+        private void StartPosing()
+        {
+            if (_beforeRender != null) return;
             _beforeRender = (Action)BeforeRender;
             Application.add_onBeforeRender(_beforeRender);
         }
 
-        private void OnDisable()
+        [HideFromIl2Cpp]
+        private void StopPosing()
         {
+            if (_beforeRender == null) return;
             Application.remove_onBeforeRender(_beforeRender);
-            ReleaseBeams();
+            _beforeRender = null;
         }
 
         /// <summary>True on a mounted turret, where this mod does nothing (if that is switched on).</summary>
@@ -189,14 +231,9 @@ namespace WeaponBash
             return gw != null ? gw.MainPlayer : null;
         }
 
-        private void OnGUI()
-        {
-            try { FullMomentum.Draw(); }
-            catch (Exception e) { Il2Cpp.WarnOnce("Vignette failed", e); }
-        }
-
         private void Update()
         {
+            if (_beforeRender != null && !_playing && !_applied && !_beamsTaken) StopPosing();
             try { Tick(); }
             catch (Exception e) { Il2Cpp.WarnOnce("Update failed", e); }
         }
@@ -209,14 +246,11 @@ namespace WeaponBash
             var p = MainPlayer();
             if (p == null) return;
 
-            Safe("Unjam", StepUnjams);
-            Safe("Held gun unjam", () => WeaponJam.ClearIfHeld(p));
-            Safe("Aim punch", () => AimPunch.Step(p));
-            Safe("Sound search", () => Feedback.PrepareSounds(p));
-            Safe("Sprint tracking", () => TrackSprint(p));
-            Safe("Momentum cue", () => FullMomentum.Step(_sprintTime)); // before a charge resets the run-up
-            Safe("Charge", () => StepCharge(p));
-            Safe("Charge slide", () => StepSlide(p));
+            foreach (var step in _steps)
+            {
+                try { step.Run(p); }
+                catch (Exception e) { Il2Cpp.WarnOnce(step.Name + " failed", e); }
+            }
 
             if (Plugin.BashKeyDown())
             {
@@ -229,13 +263,6 @@ namespace WeaponBash
                 // FIX BAYONETS' stab button, taken over: it does the bayonet bash (and charge) instead of that mod's own thrust.
                 TryBash(p);
             }
-        }
-
-        [HideFromIl2Cpp]
-        private static void Safe(string name, Action step)
-        {
-            try { step(); }
-            catch (Exception e) { Il2Cpp.WarnOnce(name + " failed", e); }
         }
 
         /// <summary>Tracks how long the player has been sprinting without a break. Short gaps are forgiven.</summary>
@@ -269,7 +296,15 @@ namespace WeaponBash
                 return;
             }
 
-            if (_meleeCharge && _swingPending && SwingMelee(p)) _swingPending = false;
+            // With the sprint key still down the game would go back to its running pose, which hides the weapon.
+            if (_meleeCharge && Plugin.StopSprintOnCharge.Value) PlayerMotion.StopSprint(p);
+
+            // The charge is a stab. If the weapon has none, or it is still refused late in the lunge, swing instead.
+            if (_meleeCharge && _swingPending)
+            {
+                bool late = Time.time - _chargeStart > _chargeDuration * 0.6f;
+                if (SwingMelee(p, true) || (late && SwingMelee(p, false))) _swingPending = false;
+            }
 
             var cam = p.CameraPosition;
 
@@ -427,7 +462,7 @@ namespace WeaponBash
         {
             _charging = false;
             _doorsAhead = false;
-            if (!Plugin.SprintCharge.Value || _sprintTime < Plugin.ChargeMinSprint.Value || Time.time < _chargeReadyAt) return false;
+            if (!Plugin.SprintCharge.Value || _sprintTime < Plugin.ChargeMinSprint.Value || Time.time < _chargeReadyAt || ArmsTired(player)) return false;
 
             float sprintT = Mathf.Clamp01(_sprintTime / Plugin.ChargeFullSprint.Value);
             float kg = PlayerMotion.TotalWeightKg(player);
@@ -511,10 +546,9 @@ namespace WeaponBash
 
         // ------------------------------------------------------------------ grenades
 
-        /// <summary>True when a grenade (not the quick throw) is in hand and the punch is switched on.</summary>
+        /// <summary>True when a grenade (not the quick throw) is in hand.</summary>
         internal static bool IsGrenade(Player player)
         {
-            if (!Plugin.GrenadePunch.Value) return false;
             var hc = player != null ? player.HandsController : null;
             if (hc == null || hc is Player.FirearmController) return false;
 
@@ -539,15 +573,15 @@ namespace WeaponBash
         }
 
         /// <summary>
-        /// The quick-melee key with a melee weapon in hand. The weapon always swings; after a long enough sprint the
-        /// swing comes with a charge. Returns true if a charge started.
+        /// The quick-melee key with a melee weapon in hand. It swings, or after a long enough sprint
+        /// charges with a stab. Returns true if a charge started.
         /// </summary>
         [HideFromIl2Cpp]
         internal bool TryMeleeCharge(Player player)
         {
             if (!Plugin.Enabled.Value) return false;
             if (player == null || !player.HealthController.IsAlive || player.IsInventoryOpened) return false;
-            if (_charging) return false;
+            if (_charging || RunBlocks(player)) return false;
 
             // One key press reaches us through several hooks, so ignore repeats within a moment.
             if (Time.time - _lastMeleeSwing < 0.3f) return false;
@@ -555,6 +589,9 @@ namespace WeaponBash
 
             if (Time.time >= _nextAllowed && TryDoorKick(player)) return false;
 
+            // A melee weapon is never posed by us, so that its own stab can be seen.
+            _playing = false;
+            _chargeStyle = false;
             _stabStyle = false;
             _grenadeStyle = false;
             _hadHold = false;
@@ -563,8 +600,9 @@ namespace WeaponBash
             _chargeBayonet = false;
             _chargePen = Plugin.Penetration.Value;
             bool charge = Plugin.MeleeCharge.Value && Time.time >= _nextAllowed && BeginCharge(player, MeleeChargeTime, false);
-            bool swung = SwingMelee(player);
+            bool swung = SwingMelee(player, charge);
             if (!charge) return false;
+            UseArms(player, true);
 
             // The game refuses an attack while you are still sprinting, so keep trying as the sprint winds down.
             _swingPending = !swung;
@@ -574,30 +612,20 @@ namespace WeaponBash
             return true;
         }
 
-        /// <summary>Makes the held melee weapon attack, the same way the attack button does.</summary>
+        /// <summary>Makes the held melee weapon attack, the same way the attack buttons do. False if the game refused.</summary>
         [HideFromIl2Cpp]
-        private bool SwingMelee(Player player)
+        private static bool SwingMelee(Player player, bool stab)
         {
             try
             {
-                object hc = player.HandsController;
-                if (hc == null) return false;
-
-                if (_kickMethod == null || _kickType != hc.GetType())
-                {
-                    _kickType = hc.GetType();
-                    _kickMethod = _kickType.GetMethod("MakeKnifeKick", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
-                    if (_kickMethod == null)
-                    {
-                        return false;
-                    }
-                }
-
-                var result = _kickMethod.Invoke(hc, null);
-                return result is bool && (bool)result;
+                var knife = player.HandsController?.TryCast<Player.KnifeController>();
+                if (knife == null || !(stab ? knife.MakeAlternativeKick() : knife.MakeKnifeKick())) return false;
+                Feedback.Grunt(player);
+                return true;
             }
-            catch
+            catch (Exception e)
             {
+                Il2Cpp.WarnOnce("Melee attack failed", e);
                 return false;
             }
         }
@@ -627,7 +655,7 @@ namespace WeaponBash
             if (item == null) return false;
 
             // No bashing from a mounted turret, or while the gun is being reloaded.
-            if (OnTurret(player)) return false;
+            if (OnTurret(player) || RunBlocks(player)) return false;
             if (fc != null && Plugin.NoBashWhileReloading.Value && IsReloading(fc)) return false;
 
             if (TryDoorKick(player)) return false;
@@ -638,7 +666,7 @@ namespace WeaponBash
             if (_grenadeStyle)
             {
                 // A punch with a grenade in the fist: quick, and a fixed damage.
-                _damage = Plugin.GrenadePunchDamage.Value;
+                _damage = GrenadePunchDamage;
                 _duration = Plugin.FastDuration.Value;
                 _shoveStyle = false;
                 _overhead = false;
@@ -648,9 +676,11 @@ namespace WeaponBash
                 float h = Handiness(weapon);
                 _damage = Mathf.Lerp(Plugin.MinDamage.Value, Plugin.MaxDamage.Value, h);
                 _duration = Mathf.Lerp(Plugin.SlowDuration.Value, Plugin.FastDuration.Value, h);
-                _shoveStyle = IsMachineGun(weapon) || (h >= Plugin.ShoveThreshold.Value && !IsRifle(weapon));
-                _overhead = Plugin.PistolOverhead.Value && targets.Length >= 3 && (IsPistol(weapon) || IsCompact(weapon));
+                bool shotgun = IsShotgun(weapon); // always the buttstroke, sawn-off ones too
+                _shoveStyle = IsMachineGun(weapon) || (h >= Plugin.ShoveThreshold.Value && !IsRifle(weapon) && !shotgun);
+                _overhead = Plugin.PistolOverhead.Value && targets.Length >= 3 && !shotgun && (IsPistol(weapon) || IsCompact(weapon));
             }
+            VaryButtstroke();
             _bashItem = item;
             _penetration = Plugin.Penetration.Value;
             _reach = Plugin.Reach.Value;
@@ -667,8 +697,17 @@ namespace WeaponBash
                 _overhead = false;
             }
 
+            bool tired = ArmsTired(player);
+            if (tired)
+            {
+                _duration = TiredDuration;
+                _damage *= TiredDamage;
+                _shoveStyle = true;
+                _overhead = false;
+            }
+
             // A long enough sprint turns the bash into a charge, which looks the same with every gun.
-            _chargeStyle = Plugin.SprintCharge.Value && _sprintTime >= Plugin.ChargeMinSprint.Value;
+            _chargeStyle = !tired && Plugin.SprintCharge.Value && _sprintTime >= Plugin.ChargeMinSprint.Value;
             if (_chargeStyle) { _shoveStyle = false; _overhead = false; }
             _meleeCharge = false;
             BeginCharge(player, Impact * _duration, true);
@@ -699,16 +738,39 @@ namespace WeaponBash
                 _swingDone = true;
                 Feedback.Swing(player);
             }
+            if (SideOn) { MeasureGun(fc, targets[0]); MeasureView(targets); }
+
             _start = Time.time;
             _playing = true;
+            StartPosing();
             _nextAllowed = Time.time + _duration + Plugin.Cooldown.Value;
 
-            if (Plugin.StaminaCost.Value > 0f)
-            {
-                try { player.Physical.ConsumeAsMelee(Plugin.StaminaCost.Value); }
-                catch { /* the stamina cost is a nicety, not worth failing the bash over */ }
-            }
+            if (!tired) UseArms(player, _chargeStyle);
             return true;
+        }
+
+        /// <summary>True when the player has no arm stamina left.</summary>
+        private static bool ArmsTired(Player player)
+        {
+            try { return Plugin.StaminaCost.Value > 0f && player.Physical.HandsStamina.Exhausted; }
+            catch (Exception e) { Il2Cpp.WarnOnce("Arm stamina not readable", e); return false; }
+        }
+
+        private static void UseArms(Player player, bool charge)
+        {
+            float cost = Plugin.StaminaCost.Value * (charge ? ChargeStamina : 1f);
+            if (cost <= 0f) return;
+            try { player.Physical.ConsumeAsMelee(cost); }
+            catch (Exception e) { Il2Cpp.WarnOnce("Stamina cost failed", e); }
+        }
+
+        /// <summary>While running, the melee key does nothing until the run-up is long enough for a charge.</summary>
+        [HideFromIl2Cpp]
+        internal bool RunBlocks(Player player)
+        {
+            if (!Plugin.SprintCharge.Value || (!Plugin.MeleeCharge.Value && IsMelee(player))) return false;
+            if (!PlayerMotion.IsSprinting(player)) return false;
+            return _sprintTime < Plugin.ChargeMinSprint.Value || Time.time < _chargeReadyAt || ArmsTired(player);
         }
 
         /// <summary>Standing at a door, the melee key kicks it instead of swinging.</summary>
@@ -723,7 +785,6 @@ namespace WeaponBash
             return true;
         }
 
-        /// <summary>True for pistols.</summary>
         private static MethodInfo _cellSize;
         private static bool _cellSizeSearched;
 
@@ -788,6 +849,7 @@ namespace WeaponBash
             return forced + largest;
         }
 
+        /// <summary>True for pistols.</summary>
         internal static bool IsPistol(Weapon w) => string.Equals(WeaponClass(w), "pistol", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>True for rifles that always get the buttstroke, however handy they are.</summary>
@@ -798,6 +860,8 @@ namespace WeaponBash
                 || string.Equals(c, "assaultCarbine", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(c, "marksmanRifle", StringComparison.OrdinalIgnoreCase);
         }
+
+        private static bool IsShotgun(Weapon w) => string.Equals(WeaponClass(w), "shotgun", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsMachineGun(Weapon w) => string.Equals(WeaponClass(w), "machineGun", StringComparison.OrdinalIgnoreCase);
 
@@ -850,7 +914,13 @@ namespace WeaponBash
         private Player _slider;
 
         [HideFromIl2Cpp]
-        internal bool IsSliding(Player player) => Time.time - _slideStart < SlideTime && Il2Cpp.Same(player, _slider);
+        internal bool IsSliding(Player player) => Sliding && Il2Cpp.Same(player, _slider);
+
+        internal bool Sliding
+        {
+            [HideFromIl2Cpp]
+            get { return Time.time - _slideStart < SlideTime; }
+        }
 
         /// <summary>Once a charge is over: stop the sprint, skid on a little, and hold off the next charge.</summary>
         [HideFromIl2Cpp]
@@ -933,10 +1003,12 @@ namespace WeaponBash
                 _nextAllowed = Time.time + (_bargeStrike ? BargeRecover : _duration) + Plugin.Cooldown.Value;
             }
 
-            Pose pose;
+            Pose pose = default;
             if (_holding)
             {
-                pose = Pose.Lerp(default(Pose), _stabStyle ? BayonetHold : _grenadeStyle ? PunchHold : SideHit, Smooth((Time.time - _start) / HoldTurnIn));
+                float turnIn = Smooth((Time.time - _start) / HoldTurnIn);
+                _bargeAmount = turnIn;
+                if (!SideOn) pose = Pose.Lerp(default(Pose), _stabStyle ? BayonetHold : PunchHold, turnIn);
                 // A bayonet charge is thrust further forward as the lunge goes on.
                 if (_stabStyle) pose.Pos.z += BayonetThrust * Mathf.Clamp01((Time.time - _chargeStart) / Mathf.Max(_chargeDuration, 0.01f));
                 _holdPose = pose;
@@ -947,6 +1019,7 @@ namespace WeaponBash
                 float r = (Time.time - _shoveStart) / BargeRecover;
                 if (r >= 1f) { _playing = false; return; }
                 pose = Pose.Lerp(_holdPose, default(Pose), Smooth(r));
+                _bargeAmount = Mathf.Min(_bargeAmount, 1f - Smooth(r));
             }
             else
             {
@@ -962,7 +1035,8 @@ namespace WeaponBash
                 }
 
                 if (p >= 1f) { _playing = false; return; }
-                pose = Evaluate(p);
+                if (SideOn) _bargeAmount = p < Impact ? Smooth(p / Impact) : 1f - Smooth((p - Impact) / (1f - Impact));
+                else pose = Evaluate(p);
             }
 
             var cam = _player.CameraPosition;
@@ -979,10 +1053,9 @@ namespace WeaponBash
             // Gun and arms move as one rigid piece. Most styles turn about the weapon root. The overhead swing
             // turns about the shoulder, and the left collarbone just drops away so the off hand leaves the pistol.
             Vector3 pivot = _overhead ? _targets[2].position : _targets[0].position;
+            if (SideOn) BargeOffset(_view != null ? _view : cam, _bargeAmount * Mathf.Clamp01(s), out pivot, out rot, out shift);
             // Turning about a point up the barrel swings the stock further forward.
-            if (!_stabStyle && !_grenadeStyle && !_chargeStyle && !_overhead && !_shoveStyle) pivot += cam.forward * Plugin.ButtPivot.Value;
-            // A barge turns about a point up the barrel, which swings the stock out to the right.
-            else if (_chargeStyle && !_stabStyle && !_grenadeStyle) pivot += cam.forward * Plugin.ChargePivot.Value;
+            else if (!_stabStyle && !_grenadeStyle && !_overhead && !_shoveStyle) pivot += cam.forward * _buttPivot;
             Vector3 drop = (cam.right * pose.Off.x + cam.up * pose.Off.y + cam.forward * pose.Off.z) * s;
 
             for (int i = 0; i < _targets.Length; i++)
@@ -1005,14 +1078,117 @@ namespace WeaponBash
                 _appliedPos[i] = t.position;
                 _appliedRot[i] = t.rotation;
             }
+            if (SideOn) SettleGun(pivot + shift);
             _applied = true;
+        }
+
+        /// <summary>True for a charge that leads with the side of the gun: any gun without a bayonet fixed.</summary>
+        private bool SideOn
+        {
+            [HideFromIl2Cpp]
+            get { return _chargeStyle && !_stabStyle && !_grenadeStyle; }
+        }
+
+        /// <summary>
+        /// Finds the middle of the gun, so that long and short guns can both be centred. The barrel points down the
+        /// weapon root's Y axis. Done once as a charge starts.
+        /// </summary>
+        [HideFromIl2Cpp]
+        private void MeasureGun(Player.FirearmController fc, Transform root)
+        {
+            Vector3 muzzle = new Vector3(0f, -0.45f, 0f);
+            float butt = float.MinValue;
+            try
+            {
+                var port = fc != null ? fc.CurrentFireport : null;
+                if (port != null) muzzle = root.InverseTransformPoint(port.position);
+
+                foreach (var part in root.GetComponentsInChildren<MeshRenderer>(false))
+                {
+                    if (part == null || !part.enabled) continue;
+                    Bounds bounds = part.localBounds;
+                    Vector3 size = bounds.extents;
+                    var t = part.transform;
+                    float middle = root.InverseTransformPoint(t.TransformPoint(bounds.center)).y;
+                    float half = Mathf.Abs(root.InverseTransformVector(t.TransformVector(new Vector3(size.x, 0f, 0f))).y)
+                               + Mathf.Abs(root.InverseTransformVector(t.TransformVector(new Vector3(0f, size.y, 0f))).y)
+                               + Mathf.Abs(root.InverseTransformVector(t.TransformVector(new Vector3(0f, 0f, size.z))).y);
+                    if (half < 0.6f) butt = Mathf.Max(butt, middle + half); // anything longer is a light beam, not a part
+                }
+            }
+            catch (Exception e) { Il2Cpp.WarnOnce("Measuring the gun failed", e); }
+
+            butt = butt > muzzle.y ? Mathf.Min(butt, 0.6f) : 0.15f;
+            _gunMiddle = new Vector3(muzzle.x, (muzzle.y + butt) * 0.5f, muzzle.z);
+        }
+
+        /// <summary>Finds the shoulder joints and how wide the player's view is, for keeping the one out of the other.</summary>
+        [HideFromIl2Cpp]
+        private void MeasureView(Transform[] targets)
+        {
+            _shoulders = new Transform[targets.Length - 1];
+            for (int i = 1; i < targets.Length; i++)
+                _shoulders[i - 1] = targets[i].Find(targets[i].name.Replace("Collarbone", "Upperarm")) ?? targets[i];
+
+            var view = Camera.main;
+            float up = Mathf.Tan((view != null ? view.fieldOfView : 75f) * 0.5f * Mathf.Deg2Rad);
+            _view = view != null ? view.transform : null;
+            _drop = IsPistol(_bashItem as Weapon) ? PistolDrop : 0f;
+            _viewEdge = new Vector2(up * (view != null ? view.aspect : 16f / 9f), up);
+        }
+
+        /// <summary>
+        /// The move that brings the gun from wherever the game holds it to square across the view. The arms come along in
+        /// one piece, so if that would carry a shoulder into view everything is held closer until it is out of sight.
+        /// </summary>
+        [HideFromIl2Cpp]
+        private void BargeOffset(Transform cam, float amount, out Vector3 pivot, out Quaternion rot, out Vector3 shift)
+        {
+            var root = _targets[0];
+            Vector3 barrel = -root.up, top = root.forward;
+            if (Vector3.Dot(top, cam.up) < 0f) top = -top;
+
+            Quaternion held = Quaternion.LookRotation(barrel, top);
+            Quaternion across = Quaternion.LookRotation(-cam.right, cam.up);
+            Quaternion turn = across * Quaternion.Inverse(held);
+            rot = Quaternion.Slerp(Quaternion.identity, turn, amount);
+            pivot = root.TransformPoint(_gunMiddle);
+
+            float side = Plugin.ChargeShift.Value, height = Plugin.ChargeHeight.Value - _drop, away = Plugin.ChargeDistance.Value;
+            float closer = 0f;
+            foreach (var shoulder in _shoulders)
+            {
+                if (shoulder == null) continue;
+                Vector3 fromGun = turn * (shoulder.position - pivot);
+                float x = Mathf.Abs(Vector3.Dot(fromGun, cam.right) + side), y = Mathf.Abs(Vector3.Dot(fromGun, cam.up) + height);
+                float hiddenWithin = Mathf.Max(x / _viewEdge.x, y / _viewEdge.y); // nearer than this it is off the screen
+                closer = Mathf.Max(closer, Vector3.Dot(fromGun, cam.forward) + away + ShoulderMargin - hiddenWithin);
+            }
+            away = Mathf.Max(NearestHold, away - closer);
+            shift = (cam.position + cam.right * side + cam.up * height + cam.forward * away - pivot) * amount;
+        }
+
+        /// <summary>
+        /// The game stretches the arms and gun to suit the field of view, so after turning them the gun can end up beside
+        /// the spot it was meant for. This moves everything over by whatever is left.
+        /// </summary>
+        [HideFromIl2Cpp]
+        private void SettleGun(Vector3 wanted)
+        {
+            Vector3 off = wanted - _targets[0].TransformPoint(_gunMiddle);
+            for (int i = 0; i < _targets.Length; i++)
+            {
+                if (_targets[i] == null) continue;
+                _targets[i].position += off;
+                _appliedPos[i] = _targets[i].position;
+            }
         }
 
         [HideFromIl2Cpp]
         private Pose Evaluate(float p)
         {
-            Pose wind = _grenadeStyle ? PunchWind : _stabStyle ? ShoveWind : _chargeStyle ? SideWind : _overhead ? OverWind : _shoveStyle ? ShoveWind : ButtWind;
-            Pose hit = _grenadeStyle ? PunchHit : _stabStyle ? ShoveHit : _chargeStyle ? SideHit : _overhead ? OverHit : _shoveStyle ? ShoveHit : ButtHit;
+            Pose wind = _grenadeStyle ? PunchWind : _stabStyle ? ShoveWind : _overhead ? OverWind : _shoveStyle ? ShoveWind : ButtWind;
+            Pose hit = _grenadeStyle ? PunchHit : _stabStyle ? ShoveHit : _overhead ? OverHit : _shoveStyle ? ShoveHit : ButtHit;
             Pose rest = default;
 
             // (Only a bayonet bash that never started a charge gets here with a held pose.)

@@ -25,6 +25,8 @@ namespace WeaponBash
         private static readonly Il2CppStructArray<RaycastHit> _wallHits = new Il2CppStructArray<RaycastHit>(32);
 
         private static readonly Dictionary<Type, MethodInfo> _applyCache = new Dictionary<Type, MethodInfo>();
+        private const float ObjectDamage = 60f; // to glass and other props, separate from the damage to characters
+
         private static Player _bridgeOwner;
         private static object _bridge;
 
@@ -64,8 +66,7 @@ namespace WeaponBash
                 }
 
                 // Something in the environment: let glass, doors and the like react, then show the impact.
-                if (Plugin.ObjectReaction.Value)
-                    Apply(player, weapon, bc, col, point, h.normal, dir, origin, Plugin.ObjectDamage.Value, Plugin.ObjectDamageType.Value, Plugin.Penetration.Value);
+                Apply(player, weapon, bc, col, point, h.normal, dir, origin, ObjectDamage, "Melee", Plugin.Penetration.Value);
                 Feedback.EnvironmentHit(bc, point, h.normal);
                 if (DoorBash.IsDoor(col)) AimPunch.Start(player);
                 return true;
@@ -125,7 +126,6 @@ namespace WeaponBash
         /// </summary>
         internal static bool ChargeSmash(Player player, Item weapon, Vector3 eye, Vector3 dir, HashSet<IntPtr> done)
         {
-            if (!Plugin.ObjectReaction.Value) return false;
             const float radius = 0.3f, reach = 1.2f;
             bool any = false;
 
@@ -143,7 +143,7 @@ namespace WeaponBash
 
                     Vector3 point = h.distance <= 0f ? col.ClosestPoint(origin) : h.point;
                     Vector3 normal = h.distance <= 0f ? -dir : h.normal;
-                    Apply(player, weapon, bc, col, point, normal, dir, origin, Plugin.ObjectDamage.Value, Plugin.ObjectDamageType.Value, Plugin.Penetration.Value);
+                    Apply(player, weapon, bc, col, point, normal, dir, origin, ObjectDamage, "Melee", Plugin.Penetration.Value);
                     Feedback.EnvironmentHit(bc, point, normal);
                     any = true;
                 }

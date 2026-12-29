@@ -1,17 +1,20 @@
-# WeaponBash 2.0.0
+# WeaponBash 2.1.0
 
 Turns the melee key into a proper weapon bash while you hold a gun, and adds a sprint charge.
 
-## Highlights
-- Pistol whip, barrel shove or buttstroke, scaled by the gun's ergonomics and weight. Guns no more than 2 cells long (stock folded or removed counts, the barrel counts, muzzle devices do not) use the one-handed pistol whip. Works while walking and sprinting.
-- Sprint charge: the gun is held side-on like a barge and the whole charge is the hit. Flat damage to enemies you run into, door kicks that carry you through and hit and concuss anyone close behind, and a panic attack that jams an enemy's gun at full strength.
-- With a grenade in hand the melee key punches, and a charge is a fist-first barge.
-- Knives and other melee weapons swing from the melee key and charge after a sprint.
-- Optional FIX BAYONETS! patch: a fixed bayonet turns the bash into a barrel prod and the charge into a bayonet charge with extra damage. Does nothing without that mod.
-- No bashing from mounted turrets (AGS-30, DShK) or while reloading.
-- Weapon lasers follow the swing. A faint flash marks full sprint momentum.
+## What's new
+- Much lighter: the mod no longer does work for every bot on the map.
+- Charges hold every gun side-on and in view, whatever its size and whatever your field of view.
+- Charging with a knife or other melee weapon is now a stab.
+- Shotguns always buttstroke, and every buttstroke varies slightly.
+- Arm stamina matters: a charge costs more than a bash, and with none left you can only shove slowly.
+- While running, the melee key waits until you can charge.
+- Your character grunts with each swing (can be turned off).
+- A much shorter F12 menu.
+
+The full list is in the changelog.
 
 ## Install
-Extract `sirhroflstomp-WeaponBash-2.0.0.zip` into your SPT folder (the DLL goes in `BepInEx/plugins/`). Needs SPT 5.0.
+Extract `sirhroflstomp-WeaponBash-2.1.0.zip` into your SPT folder (the DLL goes in `BepInEx/plugins/`). Replace the old DLL if you are updating. Needs SPT 5.0.
 
 MIT licensed.

@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.1.0
+
+Performance
+- The mod did work for every bot on the map: the hook that holds you still during the charge slide also ran each time a bot moved. It now sits on the player's own input.
+- The full momentum flash and the gun posing only run while there is something to show, and the per-frame work no longer allocates.
+
+Bash
+- Shotguns always do the buttstroke, never the barrel shove or the pistol whip.
+- Every buttstroke varies slightly.
+- With no arm stamina left, the melee key only gives a slow, weak shove, and you cannot charge.
+- While running, the melee key does nothing until you have run far enough to charge.
+- Your character grunts when you swing. "Swing grunt" turns it off.
+
+Charge
+- Every gun is held square across the view, centred by its own length, whatever pose it was sprinting in. Some guns used to go off the screen.
+- The gun is held closer, by as much as your field of view and screen shape need to keep your shoulders out of sight. Pistols sit a little lower.
+- With a knife or other melee weapon the charge is now a stab, and the weapon stays in view for it.
+- A charge uses two and a half times the arm stamina of a bash.
+
+Settings
+- "Charge: height" and "Charge: distance" replace "Charge: turn" and "Charge: pivot up the barrel".
+- Always on now, with no setting: replacing the game's melee key, watching that key directly, punching with grenades (10 damage), the swing sound, objects reacting to hits, and bots clearing their jams.
+- Also gone: the four buttstroke settings, the object hit damage and type, the swing volume and clip name, and the jam type.
+
 ## 2.0.0
 
 Port to SPT 5.0 (IL2CPP, BepInEx 6, .NET 10).
