@@ -5,16 +5,16 @@ using UnityEngine;
 
 namespace WeaponBash
 {
-    /// <summary>Hitting things with a gun wears it: each hit takes a little off its durability.</summary>
+    /// <summary>Hitting things with a gun wears it: each hit takes a random little off its durability.</summary>
     internal static class WeaponWear
     {
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
         internal static void Apply(Item item)
         {
-            float wear = Plugin.WearPerHit.Value;
             var weapon = item as Weapon;
-            if (wear <= 0f || weapon == null) return;
+            if (weapon == null || !Plugin.DamageWeapon.Value) return;
+            float wear = UnityEngine.Random.Range(0f, Plugin.WeaponDamage.Value); // durability is out of 100
 
             try
             {

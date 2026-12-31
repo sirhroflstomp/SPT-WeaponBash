@@ -44,8 +44,6 @@ namespace WeaponBash
             return _found;
         }
 
-        internal static bool IsDoor(Collider col) => col.GetComponentInParent<Door>() != null;
-
         /// <summary>
         /// Looks just ahead of a charging player and deals with the first door in the way: a shut door is kicked
         /// open, a locked one either bursts or holds. Returns true once a door has been dealt with.
@@ -72,7 +70,7 @@ namespace WeaponBash
 
                 Vector3 position = ((Component)player).transform.position;
 
-                if (locked && (!Plugin.ChargeOpensLockedDoors.Value || momentum < Plugin.LockedDoorMinCharge.Value))
+                if (locked && (!Plugin.ChargeOpensLockedDoors.Value || momentum * 100f < Plugin.LockedDoorMinStrength.Value))
                 {
                     FailBreach(door, position);
                     return true;

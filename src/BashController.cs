@@ -33,9 +33,8 @@ namespace WeaponBash
         private const float ContactReach = 0.9f;
         private const float GrenadePunchDamage = 10f;
 
-        // With no arm stamina left there is only a slow, weak shove. A charge takes more out of the arms than a bash.
+        // With no arm stamina left there is only a slow, weak shove.
         private const float TiredDuration = 1.25f, TiredDamage = 0.5f;
-        private const float ChargeStamina = 2.5f;
 
         // A pose is an offset in camera space (x right, y up, z forward, in metres) plus a rotation in degrees
         // (x pitch with + muzzle down, y yaw with + muzzle right, z roll). Off is only used by the overhead
@@ -67,21 +66,39 @@ namespace WeaponBash
             Euler = new Vector3(-_buttLift, -_buttTurn, _buttRoll)
         };
 
-        /// <summary>Picks the angles for the next buttstroke, so that no two swings look quite the same.</summary>
+        // What is added to the other animations for this swing: the wind-up, the hit, and the pose held in a charge.
+        private Pose _windJitter, _hitJitter, _holdJitter;
+
+        private static float Spread(float amount) => UnityEngine.Random.Range(-amount, amount);
+
+        private static Pose Jitter(float move, float turn) => new Pose
+        {
+            Pos = new Vector3(Spread(move), Spread(move), Spread(move)),
+            Euler = new Vector3(Spread(turn), Spread(turn), Spread(turn))
+        };
+
+        private static Pose Add(Pose a, Pose b) => new Pose { Pos = a.Pos + b.Pos, Euler = a.Euler + b.Euler, Off = a.Off };
+
+        /// <summary>Picks the angles for the next swing, so that no two look quite the same.</summary>
         [HideFromIl2Cpp]
         private void VaryButtstroke()
         {
-            _buttTurn = 65f + UnityEngine.Random.Range(-7f, 7f);
-            _buttLift = 20f + UnityEngine.Random.Range(-6f, 6f);
-            _buttRoll = 18f + UnityEngine.Random.Range(-5f, 5f);
-            _buttThrust = 0.22f + UnityEngine.Random.Range(-0.025f, 0.025f);
-            _buttPivot = 0.12f + UnityEngine.Random.Range(-0.02f, 0.02f);
+            float k = Plugin.AnimVariation.Value / 50f; // the default, 50%, is 1
+            _buttTurn = 65f + UnityEngine.Random.Range(-7f, 7f) * k;
+            _buttLift = 20f + UnityEngine.Random.Range(-6f, 6f) * k;
+            _buttRoll = 18f + UnityEngine.Random.Range(-5f, 5f) * k;
+            _buttThrust = 0.22f + UnityEngine.Random.Range(-0.025f, 0.025f) * k;
+            _buttPivot = 0.12f + UnityEngine.Random.Range(-0.02f, 0.02f) * k;
+            _windJitter = Jitter(0.02f * k, 7f * k);
+            _hitJitter = Jitter(0.025f * k, 7f * k);
+            _holdJitter = Jitter(0.015f * k, 4f * k);
         }
 
         // Charge: the gun is held square across the view, muzzle to the left, and its side is rammed forward. Guns are
         // carried very differently while sprinting and a charge starts straight out of that, so this is not an offset
         // like the other styles: the middle of the gun is brought to a set spot in front of the camera (see BargeOffset).
         private const float NearestHold = 0.1f;    // it is never pulled closer to the camera than this
+        private const float DefaultHold = 0.15f;   // the "Charge: distance" default, which the setting moves the gun from
         private const float ShoulderMargin = 0.14f; // the sleeve reaches past the joint
         private Vector3 _gunMiddle;                 // the middle of the gun, in the weapon root's own space
         private const float PistolDrop = 0.04f;     // pistols are held a little lower
@@ -96,8 +113,8 @@ namespace WeaponBash
         private const float BayonetThrust = 0.14f;
         private static Pose BayonetHold => new Pose
         {
-            Pos = new Vector3(Plugin.BayonetShift.Value, Plugin.BayonetRaise.Value, 0.06f),
-            Euler = new Vector3(4f, -8f, Plugin.BayonetRoll.Value)
+            Pos = new Vector3(Tuning.BayonetShift, Tuning.BayonetRaise, 0.06f),
+            Euler = new Vector3(4f, -8f, Tuning.BayonetRoll)
         };
 
         // Grenade: a punch. The rig is drawn back and driven straight forward, with a little turn into it. In a
@@ -134,6 +151,7 @@ namespace WeaponBash
         private bool _stabStyle, _chargeBayonet;
         private Item _bayonetItem;
         private float _penetration, _chargePen, _reach;
+        private float _chargeHit, _chargeHeaviness, _doorLunge;
         private Player _player;
         private object _controller;
         private readonly List<(float Due, Player Victim, Item Weapon)> _unjams = new List<(float, Player, Item)>();
@@ -174,21 +192,30 @@ namespace WeaponBash
         private readonly List<Component> _drivenCombos = new List<Component>();
 
         // The work done every frame, kept in one list so nothing is allocated for it while playing.
-        private (string Name, Action<Player> Run)[] _steps;
+        private (string Name, Action<Player> Run)[] _steps, _slowSteps;
+        private const float SlowInterval = 0.1f;
+        private float _nextSlow, _lastSample, _sampled;
+        private Player _mainPlayer;
 
         private void Awake()
         {
             Instance = this;
+            // Every frame: only what moves the player. These return at once when there is no charge.
             _steps = new (string, Action<Player>)[]
+            {
+                ("Charge", StepCharge),
+                ("Charge slide", StepSlide),
+                ("Sound scan", p => { if (Feedback.Scanning) Feedback.PrepareSounds(p); })
+            };
+            // Ten times a second: the watching, which does not need every frame.
+            _slowSteps = new (string, Action<Player>)[]
             {
                 ("Unjam", p => StepUnjams()),
                 ("Held gun unjam", WeaponJam.ClearIfHeld),
-                ("Aim punch", AimPunch.Step),
+                ("Hands watch", ArmsCheck.Watch),
                 ("Sound search", Feedback.PrepareSounds),
                 ("Sprint tracking", TrackSprint),
-                ("Momentum cue", p => FullMomentum.Step(_sprintTime)), // before a charge resets the run-up
-                ("Charge", StepCharge),
-                ("Charge slide", StepSlide)
+                ("Momentum cue", p => FullMomentum.Step(_sprintTime))
             };
             // Searching the game's types is slow, so it is done while loading rather than on the first swing.
             ResolveLaserTypes();
@@ -222,7 +249,7 @@ namespace WeaponBash
         /// <summary>True on a mounted turret, where this mod does nothing (if that is switched on).</summary>
         internal static bool OnTurret(Player player)
         {
-            return Plugin.NoBashOnTurret.Value && BayonetCompat.OnMountedTurret(player);
+            return Plugin.ArmsFree.Value && BayonetCompat.OnMountedTurret(player);
         }
 
         internal static Player MainPlayer()
@@ -241,27 +268,44 @@ namespace WeaponBash
         [HideFromIl2Cpp]
         private void Tick()
         {
-            if (!Plugin.Enabled.Value) return;
+            if (!Plugin.Enabled.Value) { _sliding = false; return; } // never leave the movement keys blocked
 
-            var p = MainPlayer();
-            if (p == null) return;
-
-            foreach (var step in _steps)
+            float now = Time.time;
+            bool slow = now >= _nextSlow;
+            if (slow)
             {
-                try { step.Run(p); }
-                catch (Exception e) { Il2Cpp.WarnOnce(step.Name + " failed", e); }
+                _nextSlow = now + SlowInterval;
+                _sampled = Mathf.Min(now - _lastSample, 0.2f);
+                _lastSample = now;
+                _mainPlayer = MainPlayer();
             }
+
+            var p = _mainPlayer;
+            if ((object)p == null) return;
+
+            if (slow) Run(_slowSteps, p); // before the charge, so the momentum cue sees the run-up
+            Run(_steps, p);
 
             if (Plugin.BashKeyDown())
             {
                 if (IsMelee(p)) TryMeleeCharge(p);
                 else TryBash(p);
             }
-            else if (Input.anyKeyDown && BayonetCompat.Active && BayonetCompat.GateBlocked && !Cursor.visible
+            else if (Input.anyKeyDown && Plugin.QuickBash.Value && BayonetCompat.Active && BayonetCompat.GateBlocked && !Cursor.visible
                      && BayonetCompat.StabKeyDown() && BayonetCompat.HasBayonetInHands(p))
             {
                 // FIX BAYONETS' stab button, taken over: it does the bayonet bash (and charge) instead of that mod's own thrust.
                 TryBash(p);
+            }
+        }
+
+        [HideFromIl2Cpp]
+        private static void Run((string Name, Action<Player> Run)[] steps, Player p)
+        {
+            foreach (var step in steps)
+            {
+                try { step.Run(p); }
+                catch (Exception e) { Il2Cpp.WarnOnce(step.Name + " failed", e); }
             }
         }
 
@@ -274,8 +318,12 @@ namespace WeaponBash
 
             if (PlayerMotion.IsSprinting(p))
             {
-                _sprintTime += Time.deltaTime;
+                _sprintTime += _sampled;
                 _lastSprintSeen = Time.time;
+            }
+            else if (Plugin.ChargeMidair.Value && !Grounded(p))
+            {
+                _lastSprintSeen = Time.time; // the run-up is kept through a jump
             }
             else if (Time.time - _lastSprintSeen > 0.25f)
             {
@@ -297,7 +345,7 @@ namespace WeaponBash
             }
 
             // With the sprint key still down the game would go back to its running pose, which hides the weapon.
-            if (_meleeCharge && Plugin.StopSprintOnCharge.Value) PlayerMotion.StopSprint(p);
+            if (_meleeCharge) PlayerMotion.StopSprint(p);
 
             // The charge is a stab. If the weapon has none, or it is still refused late in the lunge, swing instead.
             if (_meleeCharge && _swingPending)
@@ -311,11 +359,10 @@ namespace WeaponBash
             if (cam != null && DamageBridge.ChargeSmash(p, _chargeItem, cam.position, _chargeDir, _contacted) && !_meleeCharge)
                 Wear(_chargeItem);
 
-            if (cam != null && (Plugin.ChargeContactDamage.Value > 0f || _bargeStrike))
+            float contact = _chargeHit * (_chargeBayonet ? BayonetMultiplier : 1f);
+            if (cam != null && contact > 0f)
             {
                 Player victim;
-                float contact = Plugin.ChargeContactDamage.Value * (_chargeBayonet ? Plugin.BayonetChargeDamage.Value : 1f)
-                              + (_bargeStrike ? _damage : 0f); // the barge is the melee hit: contact plus what the strike would have done
                 float contactReach = ContactReach + (_chargeBayonet ? Plugin.BayonetReach.Value : 0f);
                 if (DamageBridge.ChargeContact(p, _chargeItem, cam.position, _chargeDir, contactReach,
                         contact, _chargePen, _contacted, out victim))
@@ -332,7 +379,6 @@ namespace WeaponBash
                 _doorDone = DoorBash.TryOpen(p, cam.position, _chargeDir, _chargeMomentum, out kicked);
                 if (_doorDone)
                 {
-                    AimPunch.Start(p);
                     if (!_meleeCharge) Wear(_chargeItem);
                     if (kicked != null) OnDoorKicked();
                 }
@@ -341,7 +387,7 @@ namespace WeaponBash
             float t = Mathf.Clamp01((Time.time - _chargeStart) / _chargeDuration);
             if (_charging)
             {
-                float eased = t * t * (2f - t);
+                float eased = _meleeCharge ? t * t * (2f - t) : t; // a gun charge starts at once and stops dead
                 float delta = _chargeDistance * eased - _chargeMoved;
                 if (delta > 0.0001f)
                 {
@@ -349,10 +395,10 @@ namespace WeaponBash
                     if (step < delta)
                     {
                         // Up against a closed door: the lunge is over, but the strike carries on.
-                        if (step > 0.0001f) PlayerMotion.Move(p, _chargeDir * step, Time.deltaTime);
+                        if (step > 0.0001f) ChargePush.Move(p, _chargeDir, step, Time.deltaTime);
                         _charging = false;
                     }
-                    else if (PlayerMotion.Move(p, _chargeDir * delta, Time.deltaTime)) _chargeMoved += delta;
+                    else if (ChargePush.Move(p, _chargeDir, delta, Time.deltaTime)) _chargeMoved += delta;
                     else _charging = false; // nothing to move the player with; the bonus damage still applies
                 }
             }
@@ -402,19 +448,17 @@ namespace WeaponBash
 
             _doorVictims.Clear();
             var item = PlayerMotion.Get(p.HandsController, "Item") as Item;
-            DamageBridge.DoorSlam(p, item, door, cam.position, dir, Plugin.DoorBehindDamage.Value, Plugin.Penetration.Value, _doorVictims);
+            float damage = Tuning.Raised(Plugin.DoorDamage.Value, Plugin.DoorDamageBonus.Value, Tuning.Heaviness(PlayerMotion.TotalWeightKg(p)));
+            DamageBridge.DoorSlam(p, item, door, cam.position, dir, damage, Tuning.Penetration, _doorVictims);
         }
 
         /// <summary>A charge has kicked a door open: carry on a little further. (The people behind it are hit by OnDoorKickedOpen.)</summary>
         [HideFromIl2Cpp]
         private void OnDoorKicked()
         {
-            if (Plugin.DoorExtraLunge.Value > 0f)
-            {
-                _extraTotal = Plugin.DoorExtraLunge.Value;
-                _extraStart = Time.time;
-                _extraMoved = 0f;
-            }
+            _extraTotal = _doorLunge;
+            _extraStart = Time.time;
+            _extraMoved = 0f;
         }
 
         /// <summary>The extra lunge through an opened door, eased in over a quarter of a second.</summary>
@@ -429,10 +473,10 @@ namespace WeaponBash
                 float step = _doorsAhead ? DoorBash.ClearDistance(p, _chargeDir, delta) : delta;
                 if (step < delta)
                 {
-                    if (step > 0.0001f) PlayerMotion.Move(p, _chargeDir * step, Time.deltaTime);
+                    if (step > 0.0001f) ChargePush.Move(p, _chargeDir, step, Time.deltaTime);
                     _extraTotal = 0f; // a second door or a wall: the extra is over
                 }
-                else if (PlayerMotion.Move(p, _chargeDir * delta, Time.deltaTime)) _extraMoved += delta;
+                else if (ChargePush.Move(p, _chargeDir, delta, Time.deltaTime)) _extraMoved += delta;
                 else _extraTotal = 0f;
             }
             if (t >= 1f) _extraTotal = 0f;
@@ -456,21 +500,48 @@ namespace WeaponBash
             _swingPending = false;
         }
 
+        private static float BayonetMultiplier => 1f + Plugin.BayonetBonus.Value / 100f;
+
+        /// <summary>False only when the game says the player is off the ground.</summary>
+        private static bool Grounded(Player player)
+        {
+            object grounded = PlayerMotion.Get(PlayerMotion.Get(player, "MovementContext"), "IsGrounded");
+            return !(grounded is bool) || (bool)grounded;
+        }
+
+        /// <summary>True if the melee key would start a charge right now.</summary>
+        [HideFromIl2Cpp]
+        private bool CanCharge(Player player)
+        {
+            return Plugin.SprintCharge.Value && _sprintTime >= Plugin.ChargeMinSprint.Value && Time.time >= _chargeReadyAt
+                && !ArmsTired(player) && (Plugin.ChargeMidair.Value || Grounded(player));
+        }
+
+        /// <summary>
+        /// Whether the melee key is this mod's to handle. It is left to the game when the quick bash is off and
+        /// there is nothing to charge or kick.
+        /// </summary>
+        [HideFromIl2Cpp]
+        internal bool Claims(Player player)
+        {
+            // A bash in progress still owns the key: the same press reaches us through more than one hook.
+            if (Plugin.QuickBash.Value || _playing || Time.time < _nextAllowed || CanCharge(player)) return true;
+            return Plugin.StillDoorKick.Value && PlayerMotion.HorizontalSpeed(player) <= DoorPrompt.StillSpeed && DoorBash.DoorAhead(player) != null;
+        }
+
         /// <summary>Starts the lunge if the run-up was long enough. Returns true if a charge began.</summary>
         [HideFromIl2Cpp]
-        private bool BeginCharge(Player player, float strikeTime, bool addDamage)
+        private bool BeginCharge(Player player, float strikeTime)
         {
             _charging = false;
             _doorsAhead = false;
-            if (!Plugin.SprintCharge.Value || _sprintTime < Plugin.ChargeMinSprint.Value || Time.time < _chargeReadyAt || ArmsTired(player)) return false;
+            if (!CanCharge(player)) return false;
 
-            float sprintT = Mathf.Clamp01(_sprintTime / Plugin.ChargeFullSprint.Value);
-            float kg = PlayerMotion.TotalWeightKg(player);
-            float weightT = kg < 0f ? 0.5f : Mathf.InverseLerp(10f, Plugin.ChargeHeavyKg.Value, kg);
-            float momentum = sprintT * (0.4f + 0.6f * weightT);
-
-            if (addDamage)
-                _damage += Mathf.Lerp(Plugin.ChargeMinDamage.Value, Plugin.ChargeMaxDamage.Value, momentum);
+            float sprintT = Mathf.Clamp01(_sprintTime / Tuning.ChargeFullSprint);
+            _chargeHeaviness = Tuning.Heaviness(PlayerMotion.TotalWeightKg(player));
+            float momentum = Tuning.Momentum(sprintT, _chargeHeaviness);
+            _chargeHit = Tuning.Raised(Plugin.ChargeDamage.Value, Plugin.ChargeDamageBonus.Value, _chargeHeaviness);
+            _doorLunge = Tuning.DoorLunge(sprintT, _chargeHeaviness);
 
             var cam = player.CameraPosition;
             var fwd = cam != null ? cam.forward : Vector3.forward;
@@ -478,7 +549,9 @@ namespace WeaponBash
             if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
 
             _chargeDir = fwd.normalized;
-            _chargeDistance = Mathf.Lerp(Plugin.ChargeMinDistance.Value, Plugin.ChargeMaxDistance.Value, sprintT);
+            _chargeDistance = Tuning.Raised(Plugin.ChargeLunge.Value, Plugin.ChargeLungeBonus.Value, 1f - _chargeHeaviness)
+                * Tuning.SprintShare(sprintT);
+            _chargeDistance = Mathf.Max(_chargeDistance, Tuning.MinLunge);
             _chargeMoved = 0f;
             _chargeMomentum = momentum;
             _chargeFull = sprintT >= 0.999f;
@@ -488,13 +561,14 @@ namespace WeaponBash
             _extraTotal = 0f;
             _chargeItem = PlayerMotion.Get(player.HandsController, "Item") as Item;
             _chargeStart = Time.time;
-            _chargeDuration = strikeTime;
+            // With a gun the lunge has its own length, by load. A melee weapon's is timed to its swing.
+            _chargeDuration = _meleeCharge ? strikeTime : Tuning.LungeTime(_chargeHeaviness);
             _charging = _chargeDistance > 0f;
             _doorsAhead = _charging && cam != null
-                && DoorBash.AnyDoorAhead(cam.position, _chargeDir, _chargeDistance + Plugin.DoorExtraLunge.Value + 1.6f);
+                && DoorBash.AnyDoorAhead(cam.position, _chargeDir, _chargeDistance + _doorLunge + 1.6f);
             _nextDoorProbe = 0f;
 
-            if (_charging && Plugin.StopSprintOnCharge.Value) PlayerMotion.StopSprint(player);
+            if (_charging) PlayerMotion.StopSprint(player);
             _sprintTime = 0f; // the next charge needs a fresh run-up
             if (_charging) _chargeRunning = true;
             return _charging;
@@ -581,7 +655,7 @@ namespace WeaponBash
         {
             if (!Plugin.Enabled.Value) return false;
             if (player == null || !player.HealthController.IsAlive || player.IsInventoryOpened) return false;
-            if (_charging || RunBlocks(player)) return false;
+            if (_charging || RunBlocks(player) || ArmsCheck.Busy(player)) return false;
 
             // One key press reaches us through several hooks, so ignore repeats within a moment.
             if (Time.time - _lastMeleeSwing < 0.3f) return false;
@@ -598,17 +672,17 @@ namespace WeaponBash
             _holding = false;
             _bargeStrike = false;
             _chargeBayonet = false;
-            _chargePen = Plugin.Penetration.Value;
-            bool charge = Plugin.MeleeCharge.Value && Time.time >= _nextAllowed && BeginCharge(player, MeleeChargeTime, false);
+            _chargePen = Tuning.Penetration;
+            bool charge = Time.time >= _nextAllowed && BeginCharge(player, MeleeChargeTime);
             bool swung = SwingMelee(player, charge);
             if (!charge) return false;
-            UseArms(player, true);
+            UseArms(player, Plugin.ChargeStamina.Value);
 
             // The game refuses an attack while you are still sprinting, so keep trying as the sprint winds down.
             _swingPending = !swung;
             _meleeCharge = true;
             _player = player;
-            _nextAllowed = Time.time + MeleeChargeTime + Plugin.Cooldown.Value;
+            _nextAllowed = Time.time + MeleeChargeTime + Tuning.Cooldown;
             return true;
         }
 
@@ -637,7 +711,7 @@ namespace WeaponBash
         {
             float ergoScore = Mathf.InverseLerp(25f, 75f, weapon.ErgonomicsTotal);
             float lightScore = 1f - Mathf.InverseLerp(0.8f, 6f, weapon.TotalWeight);
-            float w = Plugin.ErgoVsWeight.Value;
+            float w = Plugin.ErgoVsWeight.Value / 100f;
             return Mathf.Clamp01(w * ergoScore + (1f - w) * lightScore);
         }
 
@@ -654,43 +728,44 @@ namespace WeaponBash
             Item item = _grenadeStyle ? PlayerMotion.Get(hc, "Item") as Item : weapon;
             if (item == null) return false;
 
-            // No bashing from a mounted turret, or while the gun is being reloaded.
-            if (OnTurret(player) || RunBlocks(player)) return false;
-            if (fc != null && Plugin.NoBashWhileReloading.Value && IsReloading(fc)) return false;
+            if (ArmsCheck.Busy(player) || RunBlocks(player)) return false;
 
             if (TryDoorKick(player)) return false;
+            if (!Plugin.QuickBash.Value && !CanCharge(player)) return false;
 
             var targets = ResolveTargets(player);
             if (targets == null) return false;
 
+            float stamina = Plugin.BashStamina.Value;
             if (_grenadeStyle)
             {
                 // A punch with a grenade in the fist: quick, and a fixed damage.
                 _damage = GrenadePunchDamage;
-                _duration = Plugin.FastDuration.Value;
+                _duration = Tuning.Lowered(Plugin.BashTime.Value, Plugin.SpeedBonus.Value, 1f);
                 _shoveStyle = false;
                 _overhead = false;
             }
             else
             {
                 float h = Handiness(weapon);
-                _damage = Mathf.Lerp(Plugin.MinDamage.Value, Plugin.MaxDamage.Value, h);
-                _duration = Mathf.Lerp(Plugin.SlowDuration.Value, Plugin.FastDuration.Value, h);
+                _damage = Tuning.Raised(Plugin.BashDamage.Value, Plugin.DamageBonus.Value, h);
+                _duration = Tuning.Lowered(Plugin.BashTime.Value, Plugin.SpeedBonus.Value, h);
+                stamina = Tuning.Lowered(stamina, Plugin.StaminaBonus.Value, h);
                 bool shotgun = IsShotgun(weapon); // always the buttstroke, sawn-off ones too
-                _shoveStyle = IsMachineGun(weapon) || (h >= Plugin.ShoveThreshold.Value && !IsRifle(weapon) && !shotgun);
-                _overhead = Plugin.PistolOverhead.Value && targets.Length >= 3 && !shotgun && (IsPistol(weapon) || IsCompact(weapon));
+                _shoveStyle = IsMachineGun(weapon) && weapon.ErgonomicsTotal < Tuning.LowErgo; // the barrel prod
+                _overhead = Plugin.PistolWhip.Value && targets.Length >= 3 && !shotgun && (IsPistol(weapon) || IsCompact(weapon));
             }
             VaryButtstroke();
             _bashItem = item;
-            _penetration = Plugin.Penetration.Value;
-            _reach = Plugin.Reach.Value;
+            _penetration = Tuning.Penetration;
+            _reach = Tuning.Reach(Length(item));
 
             // With FIX BAYONETS and a bayonet fixed, the bash is a barrel prod with the bayonet's own damage and penetration.
             _bayonetItem = BayonetCompat.Active ? BayonetCompat.Find(weapon) : null;
             _stabStyle = _bayonetItem != null;
             if (_stabStyle)
             {
-                _damage = BayonetCompat.StabDamage(player, _bayonetItem, _damage) * Plugin.BayonetStabDamage.Value;
+                _damage = BayonetCompat.StabDamage(player, _bayonetItem, _damage) * BayonetMultiplier;
                 _penetration = BayonetCompat.StabPenetration(_bayonetItem, _penetration);
                 _reach += Plugin.BayonetReach.Value;
                 _shoveStyle = true; // the barrel prod, with the bayonet leading
@@ -702,15 +777,14 @@ namespace WeaponBash
             {
                 _duration = TiredDuration;
                 _damage *= TiredDamage;
-                _shoveStyle = true;
-                _overhead = false;
             }
 
             // A long enough sprint turns the bash into a charge, which looks the same with every gun.
-            _chargeStyle = !tired && Plugin.SprintCharge.Value && _sprintTime >= Plugin.ChargeMinSprint.Value;
+            _chargeStyle = !tired && CanCharge(player);
             if (_chargeStyle) { _shoveStyle = false; _overhead = false; }
             _meleeCharge = false;
-            BeginCharge(player, Impact * _duration, true);
+            if (_overhead && !tired) _duration *= Tuning.OverheadTime; // snappier
+            BeginCharge(player, Impact * _duration);
             _hadHold = _chargeStyle && _charging;
             _holding = _hadHold;
             _bargeStrike = _hadHold; // with or without a bayonet, the whole charge is the hit
@@ -718,7 +792,7 @@ namespace WeaponBash
             // A bayonet charge hits harder: the strike (stab plus sprint bonus) here, the contact damage in StepCharge.
             _chargeBayonet = _stabStyle && _chargeStyle;
             _chargePen = _penetration;
-            if (_chargeBayonet) _damage *= Plugin.BayonetChargeDamage.Value;
+            if (_chargeStyle) _damage = _chargeHit * (_chargeBayonet ? BayonetMultiplier : 1f);
             if (_stabStyle) _chargeItem = _bayonetItem;
 
             _player = player;
@@ -743,34 +817,35 @@ namespace WeaponBash
             _start = Time.time;
             _playing = true;
             StartPosing();
-            _nextAllowed = Time.time + _duration + Plugin.Cooldown.Value;
+            _nextAllowed = Time.time + _duration + Tuning.Cooldown;
 
-            if (!tired) UseArms(player, _chargeStyle);
+            if (!tired) UseArms(player, _chargeStyle ? Plugin.ChargeStamina.Value : stamina);
             return true;
         }
 
         /// <summary>True when the player has no arm stamina left.</summary>
         private static bool ArmsTired(Player player)
         {
-            try { return Plugin.StaminaCost.Value > 0f && player.Physical.HandsStamina.Exhausted; }
+            try { return (Plugin.BashStamina.Value > 0f || Plugin.ChargeStamina.Value > 0f) && player.Physical.HandsStamina.Exhausted; }
             catch (Exception e) { Il2Cpp.WarnOnce("Arm stamina not readable", e); return false; }
         }
 
-        private static void UseArms(Player player, bool charge)
+        private static void UseArms(Player player, float cost)
         {
-            float cost = Plugin.StaminaCost.Value * (charge ? ChargeStamina : 1f);
             if (cost <= 0f) return;
             try { player.Physical.ConsumeAsMelee(cost); }
             catch (Exception e) { Il2Cpp.WarnOnce("Stamina cost failed", e); }
         }
 
-        /// <summary>While running, the melee key does nothing until the run-up is long enough for a charge.</summary>
+        /// <summary>
+        /// While running, the melee key does nothing until the run-up is long enough for a charge. With the charge
+        /// switched off, running counts as busy arms.
+        /// </summary>
         [HideFromIl2Cpp]
         internal bool RunBlocks(Player player)
         {
-            if (!Plugin.SprintCharge.Value || (!Plugin.MeleeCharge.Value && IsMelee(player))) return false;
             if (!PlayerMotion.IsSprinting(player)) return false;
-            return _sprintTime < Plugin.ChargeMinSprint.Value || Time.time < _chargeReadyAt || ArmsTired(player);
+            return Plugin.SprintCharge.Value ? !CanCharge(player) : Plugin.ArmsFree.Value;
         }
 
         /// <summary>Standing at a door, the melee key kicks it instead of swinging.</summary>
@@ -788,35 +863,55 @@ namespace WeaponBash
         private static MethodInfo _cellSize;
         private static bool _cellSizeSearched;
 
+        /// <summary>The item's size in inventory cells right now (folded and removed stocks count).</summary>
+        private static bool CellSize(Item item, out int width, out int height)
+        {
+            width = height = 1;
+            if (item == null) return false;
+            try
+            {
+                if (!_cellSizeSearched && item is Weapon)
+                {
+                    _cellSizeSearched = true;
+                    _cellSize = item.GetType().GetMethod("CalculateCellSize", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                }
+                if (_cellSize == null || !(item is Weapon)) return false;
+
+                object size = _cellSize.Invoke(item, null);
+                object x = PlayerMotion.Get(size, "X"), y = PlayerMotion.Get(size, "Y");
+                if (!(x is int) || !(y is int)) return false;
+                width = (int)x;
+                height = (int)y;
+                return true;
+            }
+            catch (Exception e)
+            {
+                Il2Cpp.WarnOnce("Item size not readable", e);
+                return false;
+            }
+        }
+
+        /// <summary>Length in cells for reach, muzzle attachments included. A grenade counts as 1.</summary>
+        private static int Length(Item item)
+        {
+            int width, height;
+            if (CellSize(item, out width, out height)) return width;
+            return item is Weapon ? 3 : 1; // a middling reach if a gun's size cannot be read
+        }
+
         /// <summary>
-        /// True for a gun no longer than the "Pistol whip for small guns" setting, measured as it sits in the
-        /// inventory right now (so a folded or removed stock counts) barrel included but without its muzzle attachments.
+        /// True for a gun short enough for the pistol whip, measured barrel included but without its muzzle attachments.
         /// </summary>
         internal static bool IsCompact(Weapon w)
         {
-            int limit = Plugin.CompactLength.Value;
-            if (limit <= 0 || w == null) return false;
+            int width, height;
+            if (!CellSize(w, out width, out height)) return false;
             try
             {
-                if (!_cellSizeSearched)
-                {
-                    _cellSizeSearched = true;
-                    _cellSize = w.GetType().GetMethod("CalculateCellSize", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
-                }
-                if (_cellSize == null) return false;
-
-                object size = _cellSize.Invoke(w, null);
-                object x = PlayerMotion.Get(size, "X"), y = PlayerMotion.Get(size, "Y");
-                if (!(x is int) || !(y is int)) return false;
-
-                // The length is the gun's width, less anything on the muzzle. A gun can only be small if it is short.
-                int length = Math.Max(1, (int)x - MuzzleExtension(w));
-                return Math.Max(length, (int)y) <= limit;
+                int length = Math.Max(1, width - MuzzleExtension(w));
+                return Math.Max(length, height) <= Tuning.CompactLength;
             }
-            catch
-            {
-                return false;
-            }
+            catch { return false; }
         }
 
         private static readonly string[] MuzzleSlotWords =
@@ -851,15 +946,6 @@ namespace WeaponBash
 
         /// <summary>True for pistols.</summary>
         internal static bool IsPistol(Weapon w) => string.Equals(WeaponClass(w), "pistol", StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>True for rifles that always get the buttstroke, however handy they are.</summary>
-        private static bool IsRifle(Weapon w)
-        {
-            var c = WeaponClass(w);
-            return string.Equals(c, "assaultRifle", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c, "assaultCarbine", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c, "marksmanRifle", StringComparison.OrdinalIgnoreCase);
-        }
 
         private static bool IsShotgun(Weapon w) => string.Equals(WeaponClass(w), "shotgun", StringComparison.OrdinalIgnoreCase);
 
@@ -907,19 +993,20 @@ namespace WeaponBash
 
         // ------------------------------------------------------------------ the skid after a charge
 
-        private const float SlideTime = 0.45f;
+        private float _slideTime;
+        private bool _sliding;
         private bool _chargeRunning;
         private float _slideStart = -10f, _slideDistance, _slideMoved, _chargeReadyAt;
         private Vector3 _slideDir;
         private Player _slider;
 
         [HideFromIl2Cpp]
-        internal bool IsSliding(Player player) => Sliding && Il2Cpp.Same(player, _slider);
+        internal bool IsSliding(Player player) => _sliding && Il2Cpp.Same(player, _slider);
 
         internal bool Sliding
         {
             [HideFromIl2Cpp]
-            get { return Time.time - _slideStart < SlideTime; }
+            get { return _sliding; } // read by a patch every frame, so it stays a plain flag
         }
 
         /// <summary>Once a charge is over: stop the sprint, skid on a little, and hold off the next charge.</summary>
@@ -932,20 +1019,24 @@ namespace WeaponBash
                 _slider = p;
                 _slideDir = _chargeDir;
                 _slideStart = Time.time;
-                _slideDistance = Plugin.ChargeSlide.Value * Mathf.Lerp(0.5f, 1f, _chargeMomentum);
+                _slideDistance = Tuning.Skid(_chargeHeaviness);
+                _slideTime = Tuning.SkidTime(_chargeHeaviness);
+                _sliding = true;
                 _slideMoved = 0f;
                 _chargeReadyAt = Time.time + Plugin.ChargeCooldown.Value;
             }
 
-            if (!IsSliding(p)) return;
+            if (!_sliding) return;
+            float elapsed = Time.time - _slideStart;
+            if (elapsed >= _slideTime || !Il2Cpp.Same(p, _slider)) { _sliding = false; if (elapsed > _slideTime + 0.1f) return; }
             PlayerMotion.StopSprint(p);
 
-            float left = 1f - Mathf.Clamp01((Time.time - _slideStart) / SlideTime);
+            float left = 1f - Mathf.Clamp01(elapsed / _slideTime);
             float delta = _slideDistance * (1f - left * left) - _slideMoved;
             if (delta <= 0.0001f) return;
 
             float step = DoorBash.ClearDistance(p, _slideDir, delta); // never through a closed door
-            if (step > 0.0001f) PlayerMotion.Move(p, _slideDir * step, Time.deltaTime);
+            if (step > 0.0001f) ChargePush.Move(p, _slideDir, step, Time.deltaTime);
             _slideMoved += delta;
         }
 
@@ -1000,7 +1091,7 @@ namespace WeaponBash
             {
                 _holding = false;
                 _shoveStart = Time.time;
-                _nextAllowed = Time.time + (_bargeStrike ? BargeRecover : _duration) + Plugin.Cooldown.Value;
+                _nextAllowed = Time.time + (_bargeStrike ? BargeRecover : _duration) + Tuning.Cooldown;
             }
 
             Pose pose = default;
@@ -1008,7 +1099,11 @@ namespace WeaponBash
             {
                 float turnIn = Smooth((Time.time - _start) / HoldTurnIn);
                 _bargeAmount = turnIn;
-                if (!SideOn) pose = Pose.Lerp(default(Pose), _stabStyle ? BayonetHold : PunchHold, turnIn);
+                if (!SideOn)
+                {
+                    pose = Pose.Lerp(default(Pose), Add(_stabStyle ? BayonetHold : PunchHold, _holdJitter), turnIn);
+                    pose.Pos.z += (Plugin.ChargeDistance.Value - DefaultHold) * turnIn;
+                }
                 // A bayonet charge is thrust further forward as the lunge goes on.
                 if (_stabStyle) pose.Pos.z += BayonetThrust * Mathf.Clamp01((Time.time - _chargeStart) / Mathf.Max(_chargeDuration, 0.01f));
                 _holdPose = pose;
@@ -1042,7 +1137,7 @@ namespace WeaponBash
             var cam = _player.CameraPosition;
             if (cam == null) return;
 
-            float s = Plugin.AnimScale.Value;
+            float s = _overhead ? Tuning.OverheadBoost : 1f; // the overhead swing is made a little bigger
 
             Vector3 shift = (cam.right * pose.Pos.x + cam.up * pose.Pos.y + cam.forward * pose.Pos.z) * s;
             Quaternion rot =
@@ -1151,10 +1246,13 @@ namespace WeaponBash
             Quaternion held = Quaternion.LookRotation(barrel, top);
             Quaternion across = Quaternion.LookRotation(-cam.right, cam.up);
             Quaternion turn = across * Quaternion.Inverse(held);
-            rot = Quaternion.Slerp(Quaternion.identity, turn, amount);
             pivot = root.TransformPoint(_gunMiddle);
 
-            float side = Plugin.ChargeShift.Value, height = Plugin.ChargeHeight.Value - _drop, away = Plugin.ChargeDistance.Value;
+            // A little different every charge: the muzzle tips up or down, the gun rolls and sits higher or lower.
+            turn = Quaternion.AngleAxis(_holdJitter.Euler.z, cam.forward) * Quaternion.AngleAxis(_holdJitter.Euler.x, cam.right) * turn;
+            rot = Quaternion.Slerp(Quaternion.identity, turn, amount);
+
+            float side = Tuning.ChargeShift, height = Plugin.ChargeHeight.Value - _drop + _holdJitter.Pos.y, away = DefaultHold;
             float closer = 0f;
             foreach (var shoulder in _shoulders)
             {
@@ -1165,6 +1263,8 @@ namespace WeaponBash
                 closer = Mathf.Max(closer, Vector3.Dot(fromGun, cam.forward) + away + ShoulderMargin - hiddenWithin);
             }
             away = Mathf.Max(NearestHold, away - closer);
+            // The setting is added after the shoulder check, which would otherwise cancel it out.
+            away += Plugin.ChargeDistance.Value - DefaultHold;
             shift = (cam.position + cam.right * side + cam.up * height + cam.forward * away - pivot) * amount;
         }
 
@@ -1190,6 +1290,11 @@ namespace WeaponBash
             Pose wind = _grenadeStyle ? PunchWind : _stabStyle ? ShoveWind : _overhead ? OverWind : _shoveStyle ? ShoveWind : ButtWind;
             Pose hit = _grenadeStyle ? PunchHit : _stabStyle ? ShoveHit : _overhead ? OverHit : _shoveStyle ? ShoveHit : ButtHit;
             Pose rest = default;
+            if (_grenadeStyle || _stabStyle || _overhead || _shoveStyle) // the buttstroke has its own
+            {
+                wind = Add(wind, _windJitter);
+                hit = Add(hit, _hitJitter);
+            }
 
             // (Only a bayonet bash that never started a charge gets here with a held pose.)
             if (p < WindupEnd)

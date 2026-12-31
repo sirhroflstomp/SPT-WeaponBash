@@ -12,6 +12,8 @@ namespace WeaponBash
     internal sealed class ConfigurationManagerAttributes
     {
         public bool? Browsable;
+        public bool? ShowRangeAsPercent;
+        public int? Order;
     }
 
     [BepInPlugin(Id, Name, Version)]
@@ -23,71 +25,37 @@ namespace WeaponBash
 
         public const string Id = "com.sirhroflstomp.weaponbash";
         public const string Name = "sirhroflstomp-WeaponBash";
-        public const string Version = "2.1.0";
+        public const string Version = "2.2.0";
 
-        // General
-        internal static ConfigEntry<bool> Enabled;
+        // 1. Features
+        internal static ConfigEntry<bool> Enabled, StillDoorKick, ArmsFree, SwingGrunt;
+
+        // 2. Quick melee bash
+        internal static ConfigEntry<bool> QuickBash, DamageWeapon;
+        internal static ConfigEntry<float> WeaponDamage;
+        internal static ConfigEntry<float> BashDamage, BashTime, BashStamina;
+        internal static ConfigEntry<float> DamageBonus, SpeedBonus, StaminaBonus, ErgoVsWeight;
+
+        // 3. Sprint charge
+        internal static ConfigEntry<bool> SprintCharge, ChargeMidair, FullMomentumFlash, ChargeJamsWeapon;
+        internal static ConfigEntry<float> ChargeMinSprint, ChargeDamage, ChargeLunge, ChargeStamina;
+        internal static ConfigEntry<float> ChargeDamageBonus, ChargeLungeBonus, ChargeCooldown, FullMomentumStrength;
+
+        // 4. Animations
+        internal static ConfigEntry<bool> PistolWhip;
+        internal static ConfigEntry<float> AnimVariation, ChargeDistance, ChargeHeight;
+
+        // 5. Doors
+        internal static ConfigEntry<bool> ChargeOpensDoors, ChargeOpensLockedDoors;
+        internal static ConfigEntry<float> LockedDoorMinStrength, DoorDamage, DoorDamageBonus;
+
+        // 6. Bayonet
+        internal static ConfigEntry<bool> DetectBayonet;
+        internal static ConfigEntry<float> BayonetBonus, BayonetReach;
+
+        // 7. Debug
         internal static ConfigEntry<KeyboardShortcut> BashKey;
         internal static ConfigEntry<string> LearnedKey;
-
-        // Damage
-        internal static ConfigEntry<float> MinDamage;
-        internal static ConfigEntry<float> MaxDamage;
-        internal static ConfigEntry<float> Penetration;
-        internal static ConfigEntry<float> Reach;
-        internal static ConfigEntry<float> ErgoVsWeight;
-
-        // Timing
-        internal static ConfigEntry<float> SlowDuration;
-        internal static ConfigEntry<float> FastDuration;
-        internal static ConfigEntry<float> Cooldown;
-        internal static ConfigEntry<float> StaminaCost;
-
-        // Animation
-        internal static ConfigEntry<float> ShoveThreshold;
-        internal static ConfigEntry<float> AnimScale;
-        internal static ConfigEntry<bool> PistolOverhead;
-        internal static ConfigEntry<int> CompactLength;
-        internal static ConfigEntry<float> ChargeShift, ChargeHeight, ChargeDistance;
-        internal static ConfigEntry<bool> StillDoorKick;
-        internal static ConfigEntry<float> WearPerHit, DoorPunch;
-
-        // Sprint charge
-        internal static ConfigEntry<bool> SprintCharge;
-        internal static ConfigEntry<bool> FullMomentumFlash;
-        internal static ConfigEntry<float> FullMomentumStrength;
-        internal static ConfigEntry<float> ChargeMinSprint;
-        internal static ConfigEntry<float> ChargeFullSprint;
-        internal static ConfigEntry<float> ChargeMinDamage;
-        internal static ConfigEntry<float> ChargeMaxDamage;
-        internal static ConfigEntry<float> ChargeMinDistance;
-        internal static ConfigEntry<float> ChargeMaxDistance;
-        internal static ConfigEntry<float> ChargeContactDamage;
-        internal static ConfigEntry<bool> StopSprintOnCharge;
-        internal static ConfigEntry<float> ChargeSlide, ChargeCooldown;
-        internal static ConfigEntry<bool> MeleeCharge;
-        internal static ConfigEntry<bool> ChargeJamsWeapon;
-        internal static ConfigEntry<float> BotUnjamTime;
-        internal static ConfigEntry<bool> ChargeOpensDoors;
-        internal static ConfigEntry<bool> ChargeOpensLockedDoors;
-        internal static ConfigEntry<float> LockedDoorMinCharge;
-        internal static ConfigEntry<float> ChargeHeavyKg;
-        internal static ConfigEntry<float> DoorExtraLunge;
-        internal static ConfigEntry<float> DoorBehindDamage;
-        internal static ConfigEntry<float> DoorConcussion, DoorConcussionIntensity;
-        internal static ConfigEntry<float> SprintSpeedThreshold;
-
-        // Bayonet and turret compatibility
-        internal static ConfigEntry<bool> BayonetStab;
-        internal static ConfigEntry<float> BayonetStabDamage;
-        internal static ConfigEntry<float> BayonetReach;
-        internal static ConfigEntry<float> BayonetChargeDamage;
-        internal static ConfigEntry<bool> NoBashOnTurret;
-        internal static ConfigEntry<float> BayonetRaise, BayonetRoll, BayonetShift;
-        internal static ConfigEntry<bool> NoBashWhileReloading;
-
-        // Feedback
-        internal static ConfigEntry<bool> SwingGrunt;
 
         /// <summary>The key to watch for a bash: the one set by hand, otherwise the one the mod learned.</summary>
         internal static bool TryGetPollKey(out KeyCode key)
@@ -123,98 +91,77 @@ namespace WeaponBash
             return TryGetPollKey(out key) && Input.GetKeyDown(key);
         }
 
-        private static ConfigDescription Range(string text, float min, float max)
-        {
-            return new ConfigDescription(text, new AcceptableValueRange<float>(min, max));
-        }
+        private int _order;
+
+        private ConfigEntry<bool> Toggle(string section, string name, bool value, string text) =>
+            Config.Bind(section, name, value, new ConfigDescription(text, null,
+                new ConfigurationManagerAttributes { Order = --_order }));
+
+        private ConfigEntry<float> Slider(string section, string name, float value, float min, float max, string text) =>
+            Config.Bind(section, name, value, new ConfigDescription(text, new AcceptableValueRange<float>(min, max),
+                new ConfigurationManagerAttributes { Order = --_order, ShowRangeAsPercent = false }));
 
         public override void Load()
         {
             LogSource = Log;
+            _order = 1000;
 
-            const string general = "1. General";
-            Enabled = Config.Bind(general, "Enabled", true, "Turns the whole mod on or off.");
-            StillDoorKick = Config.Bind(general, "Kick doors when standing", true,
-                "Standing still at a shut or locked door that can be breached, the melee key kicks it instead of swinging.");
-            NoBashWhileReloading = Config.Bind(general, "No bash while reloading", true, "The melee key does nothing while the gun is being reloaded (and does not swap to a knife either).");
-            BashKey = Config.Bind(general, "Fallback bash key", new KeyboardShortcut(KeyCode.None),
-                "A key of your own for the bash. Only needed if the mod can't work out or hook the game's melee key (melee presses do nothing or only work standing still). If you use it, unbind the game's melee key. Click it, then press the key you want.");
-            LearnedKey = Config.Bind(general, "Learned melee key", "",
+            const string features = "1. Features";
+            Enabled = Toggle(features, "Mod enabled", true, "Turns the whole mod on or off.");
+            StillDoorKick = Toggle(features, "Kick doors with bash button", true, "Standing still at a shut or locked door that can be breached, the melee key kicks it.");
+            ArmsFree = Toggle(features, "Arms must be free", true, "No melee while reloading, inspecting or checking a weapon, swapping weapons, using a door, looting, planting, climbing or on a mounted turret.");
+            SwingGrunt = Toggle(features, "Swing grunt", true, "Your character grunts when you bash, charge or swing.");
+
+            const string bash = "2. Quick melee bash";
+            QuickBash = Toggle(bash, "Quick melee bash enabled", true, "The melee key bashes with the gun. Off leaves the game's own quick melee. The sprint charge has its own switch.");
+            DamageWeapon = Toggle(bash, "Damage weapon on hit", true, "Hitting someone or a door with a gun, bashing or charging, wears it.");
+            WeaponDamage = Slider(bash, "Random weapon damage (%)", 0.5f, 0f, 5f, "Each hit takes a random amount of durability, from nothing up to this.");
+            BashDamage = Slider(bash, "Base bash damage", 6f, 0f, 50f, "Damage with the most cumbersome gun.");
+            BashTime = Slider(bash, "Base bash speed", 1f, 0.2f, 3f, "Seconds a swing takes with the most cumbersome gun. Lower is faster.");
+            BashStamina = Slider(bash, "Base stamina cost", 6f, 0f, 30f, "Arm stamina a swing uses with the most cumbersome gun.");
+            DamageBonus = Slider(bash, "Damage bonus for handiness (%)", 266.67f, 0f, 600f, "Extra damage for the handiest gun. The default takes 6 to 22.");
+            SpeedBonus = Slider(bash, "Speed bonus for handiness (%)", 81.82f, 0f, 600f, "Extra speed for the handiest gun. The default takes a swing from 1.00 s to 0.55 s.");
+            StaminaBonus = Slider(bash, "Stamina bonus for handiness (%)", 100f, 0f, 600f, "Stamina saving for the handiest gun. The default takes a swing from 6 to 3.");
+            ErgoVsWeight = Slider(bash, "Ergo vs weight (%)", 60f, 0f, 100f, "What makes a gun handy: 100 is all ergonomics, 0 is all weight.");
+
+            const string charge = "3. Sprint charge";
+            SprintCharge = Toggle(charge, "Sprint charge enabled", true, "The melee key while sprinting lunges and rams.");
+            ChargeMinSprint = Slider(charge, "Min sprint time (s)", 1f, 0f, 10f, "How long you need to have sprinted to charge.");
+            ChargeMidair = Toggle(charge, "Can charge midair", false, "Allows a charge while jumping or falling.");
+            ChargeDamage = Slider(charge, "Base charge damage", 15f, 0f, 100f, "Damage of a charge with a light load. Also the damage to anyone you run into.");
+            ChargeLunge = Slider(charge, "Base charge distance (m)", 2f, 0f, 5f, "How far a full momentum charge carries you with a heavy load. Shorter run-ups go less far.");
+            ChargeStamina = Slider(charge, "Base stamina cost", 15f, 0f, 50f, "Arm stamina a charge uses.");
+            ChargeDamageBonus = Slider(charge, "Damage bonus for heaviness (%)", 166.67f, 0f, 600f, "Extra charge damage at 70 kg or more. The default takes 15 to 40.");
+            ChargeLungeBonus = Slider(charge, "Distance bonus for lighter loads (%)", 75f, 0f, 600f, "Extra distance at 10 kg or less. The default takes 2 m to 3.5 m.");
+            ChargeCooldown = Slider(charge, "Charge cooldown (s)", 2f, 0f, 15f, "How long after a charge before a new run-up can begin.");
+            FullMomentumFlash = Toggle(charge, "Full momentum flash", true, "A brief white vignette when your sprint reaches full momentum.");
+            FullMomentumStrength = Slider(charge, "Momentum flash opacity", 0.1f, 0.04f, 1f, "How visible the flash is at its strongest.");
+            ChargeJamsWeapon = Toggle(charge, "Panic attack at full momentum", true, "Ramming an enemy at full momentum jams the weapon they are holding.");
+
+            const string animations = "4. Animations";
+            PistolWhip = Toggle(animations, "Pistol whip for small guns", true, "Pistols, and guns up to 2 cells long, are swung one-handed from overhead. Shotguns never are.");
+            AnimVariation = Slider(animations, "Animation variance (%)", 90f, 0f, 400f, "How much each swing, stab, punch and charge hold differs. 0 is identical every time.");
+            ChargeDistance = Slider(animations, "Charge: distance", 0.15f, 0f, 0.8f, "How far in front of you the gun is held during a charge. Higher is further away. Does not change how far you travel.");
+            ChargeHeight = Slider(animations, "Charge: height", -0.12f, -0.5f, 0.3f, "How high the gun is held during a charge (m). Negative is below the middle of the screen.");
+
+            const string doors = "5. Doors";
+            ChargeOpensDoors = Toggle(doors, "Charge opens doors", true, "Charging into a shut door kicks it open.");
+            ChargeOpensLockedDoors = Toggle(doors, "Charge opens locked doors", false, "A strong enough charge also bursts locked doors. This gets past keys.");
+            LockedDoorMinStrength = Slider(doors, "Locked door charge min strength (%)", 80f, 0f, 100f, "How strong a charge must be to burst a locked door. Sprint time and load both count.");
+            DoorDamage = Slider(doors, "Base door damage", 15f, 0f, 100f, "Damage to anyone behind a door you breach, with a light load.");
+            DoorDamageBonus = Slider(doors, "Damage bonus for heaviness (%)", 200f, 0f, 600f, "Extra door damage at 70 kg or more. The default takes 15 to 45.");
+
+            const string bayonet = "6. Bayonet";
+            DetectBayonet = Toggle(bayonet, "Detect bayonet", true, "With FIX BAYONETS! installed and a bayonet fixed, the bash is a stab and the charge is a bayonet charge.");
+            BayonetBonus = Slider(bayonet, "Bayonet damage bonus (%)", 200f, 0f, 600f, "Extra damage for bayonet stabs and charges. 200 is three times the damage.");
+            BayonetReach = Slider(bayonet, "Extra reach (m)", 0.4f, 0f, 1f, "How much further a bayonet reaches.");
+
+            const string debug = "7. Debug";
+            BashKey = Config.Bind(debug, "Fallback bash key", new KeyboardShortcut(KeyCode.None),
+                "A key of your own for the bash, if the mod can't hook the game's melee key. If you use it, unbind the game's melee key.");
+            LearnedKey = Config.Bind("1. General", "Learned melee key", "",
                 new ConfigDescription("Filled in automatically. Clear it to make the mod learn your melee key again.", null,
                     new ConfigurationManagerAttributes { Browsable = false }));
-
-            const string damage = "2. Damage";
-            MinDamage = Config.Bind(damage, "Min damage", 6f, Range("Damage with the biggest, heaviest, clumsiest gun.", 0f, 100f));
-            MaxDamage = Config.Bind(damage, "Max damage", 22f, Range("Damage with the smallest, most ergonomic gun. Keep it below your knives' damage so a real melee weapon stays the better choice.", 0f, 100f));
-            Penetration = Config.Bind(damage, "Armor penetration", 1f, Range("How well a bash gets through armor. 1 matches the game's own knife hit, so armor shrugs it off.", 0f, 60f));
-            Reach = Config.Bind(damage, "Reach (m)", 1.3f, Range("How far in front of you a bash reaches.", 0.5f, 3f));
-            ErgoVsWeight = Config.Bind(damage, "Ergonomics vs weight", 0.6f, Range("How handy a gun is for bashing depends on its ergonomics and its weight. This sets the balance: 1 is all ergonomics, 0 is all weight.", 0f, 1f));
-
-            WearPerHit = Config.Bind(damage, "Weapon wear per hit", 0.25f, Range("Durability your gun loses each time a bash or charge hits something. 0 turns it off.", 0f, 3f));
-
-            const string timing = "3. Timing";
-            SlowDuration = Config.Bind(timing, "Bash time, clumsy gun (s)", 0.95f, Range("How long a bash takes with the worst weapon.", 0.2f, 3f));
-            FastDuration = Config.Bind(timing, "Bash time, handy gun (s)", 0.55f, Range("How long a bash takes with the best weapon.", 0.2f, 3f));
-            Cooldown = Config.Bind(timing, "Extra cooldown (s)", 0.35f, Range("The pause after a bash before you can do another.", 0f, 5f));
-            StaminaCost = Config.Bind(timing, "Stamina cost", 6f, Range("How much arm stamina a bash uses. A charge uses two and a half times as much. With none left you can only shove slowly. 0 makes it all free.", 0f, 50f));
-
-            const string animation = "4. Animation";
-            ShoveThreshold = Config.Bind(animation, "Barrel-shove threshold", 0.65f, Range("Guns at least this handy get the compact barrel shove, clumsier ones the buttstroke. Assault rifles, carbines, DMRs and shotguns always buttstroke; machine guns always shove.", 0f, 1f));
-            AnimScale = Config.Bind(animation, "Animation scale", 1f, Range("Scales how far the gun travels and turns during a bash.", 0f, 3f));
-            PistolOverhead = Config.Bind(animation, "Pistol: one-handed overhead swing", true, "Pistols are swung one-handed from overhead, with the off hand dropping away.");
-            CompactLength = Config.Bind(animation, "Pistol whip for small guns (max length)", 2,
-                new ConfigDescription("Any gun this many cells long or shorter gets the pistol whip too, except shotguns. The length is the gun's width in the inventory right now, so a folded or removed stock makes it shorter. The barrel counts, but anything on the muzzle (suppressors, brakes, adapters, barrel extensions) is left out. 0 means pistols only.",
-                    new AcceptableValueRange<int>(0, 10)));
-
-            ChargeShift = Config.Bind(animation, "Charge: shift right (m)", 0.10f, Range("The gun is held square across the view during a charge. This is how far the middle of it sits to the right of the middle of the screen.", -0.5f, 0.8f));
-            ChargeHeight = Config.Bind(animation, "Charge: height (m)", -0.12f, Range("How far above (or, if negative, below) the middle of the screen the gun is held during a charge.", -0.5f, 0.3f));
-            ChargeDistance = Config.Bind(animation, "Charge: distance (m)", 0.15f, Range("The furthest in front of you the gun is held during a charge. It is held closer when your shoulders would otherwise be in view.", 0.1f, 1f));
-
-            const string charge = "5. Sprint charge";
-            SprintCharge = Config.Bind(charge, "Sprint charge", true, "Bashing while sprinting makes you lunge forward and hit harder.");
-            ChargeMinSprint = Config.Bind(charge, "Min sprint time (s)", 1f, Range("You need to have sprinted this long to charge. Less than that is a normal bash.", 0f, 10f));
-            ChargeFullSprint = Config.Bind(charge, "Max rampup sprint time (s)", 5f, Range("Sprinting this long gives the strongest charge. Only a charge at full strength jams an enemy's gun.", 1f, 20f));
-            FullMomentumFlash = Config.Bind(charge, "Full momentum flash", true, "A brief white vignette when your sprint reaches full momentum.");
-            FullMomentumStrength = Config.Bind(charge, "Full momentum flash opacity", 0.12f, Range("How visible the full momentum flash is at its strongest.", 0.02f, 0.5f));
-            ChargeMinDamage = Config.Bind(charge, "Bonus damage, weakest", 5f, Range("Extra bash damage after a short sprint with a light load.", 0f, 200f));
-            ChargeMaxDamage = Config.Bind(charge, "Bonus damage, strongest", 40f, Range("Extra bash damage after a full sprint with a heavy load.", 0f, 200f));
-            ChargeMinDistance = Config.Bind(charge, "Lunge distance, shortest (m)", 0.8f, Range("How far you lunge after a short sprint.", 0f, 10f));
-            ChargeMaxDistance = Config.Bind(charge, "Lunge distance, longest (m)", 3f, Range("How far you lunge after a full sprint.", 0f, 10f));
-            ChargeContactDamage = Config.Bind(charge, "Contact damage", 30f, Range("Damage dealt to every enemy you run into during a charge, once per enemy. It is the same however strong the charge is. 0 turns it off.", 0f, 500f));
-            ChargeSlide = Config.Bind(charge, "Slide distance after charge (m)", 1.2f, Range("How far you skid before stopping after a full-strength charge. 0 stops you dead.", 0f, 3f));
-            ChargeCooldown = Config.Bind(charge, "Charge cooldown (s)", 2f, Range("How long after a charge before a new run-up can begin.", 0f, 15f));
-            StopSprintOnCharge = Config.Bind(charge, "End sprint on charge", true, "Ends your sprint as the charge starts so the gun comes up out of the sprint pose. Turn this off if the lunge looks jerky.");
-            MeleeCharge = Config.Bind(charge, "Charge with melee weapons", true, "With a knife or other melee weapon in hand, the melee key after a sprint charges with a stab. Without a sprint it is just the normal swing.");
-            ChargeJamsWeapon = Config.Bind(charge, "Panic attack at full strength", true, "Ramming an enemy with a full-strength charge gives them a panic attack, which jams the weapon they are holding.");
-            BotUnjamTime = Config.Bind(charge, "Bot unjam time (s)", 4f, Range("About how long a bot takes to clear a jam. It varies by roughly a third each time.", 0.5f, 30f));
-            ChargeOpensDoors = Config.Bind(charge, "Charge opens doors", true, "Charging into a shut door kicks it open, the same way the game's own door kick does.");
-            ChargeOpensLockedDoors = Config.Bind(charge, "Charge opens locked doors", false, "A strong enough charge also bursts locked doors open. This gets past keys, so it is off by default. A locked door that holds shakes instead.");
-            LockedDoorMinCharge = Config.Bind(charge, "Locked door min strength", 0.7f, Range("How strong a charge has to be to burst a locked door, from 0 to 1. Sprint time and load both count.", 0f, 1f));
-            ChargeHeavyKg = Config.Bind(charge, "Heavy load (kg)", 70f, Range("The carried weight that counts as a fully heavy load when working out charge strength.", 20f, 150f));
-            DoorExtraLunge = Config.Bind(charge, "Extra lunge through a door (m)", 0.6f, Range("How much further a charge carries you once it has kicked a door open. 0 turns it off.", 0f, 3f));
-            DoorBehindDamage = Config.Bind(charge, "Door damage to people behind", 25f, Range("Damage to anyone standing behind a door that a charge kicks open. 0 turns it off.", 0f, 500f));
-            DoorConcussion = Config.Bind(charge, "Door concussion (s)", 4f, Range("How long anyone hit by a door breach is concussed. 0 turns it off.", 0f, 30f));
-            DoorConcussionIntensity = Config.Bind(charge, "Door concussion strength", 1f, Range("How strong the concussion is.", 0f, 5f));
-            SprintSpeedThreshold = Config.Bind(charge, "Sprint speed threshold (m/s)", 3.5f, Range("Only used if the game's sprint state can't be read: moving faster than this counts as sprinting.", 1f, 10f));
-
-            const string feedback = "6. Feedback";
-            DoorPunch = Config.Bind(feedback, "Door hit aim punch", 3f, Range("How hard your view jolts when you hit a door, in degrees. 0 turns it off.", 0f, 10f));
-            SwingGrunt = Config.Bind(feedback, "Swing grunt", true, "Your character grunts when you bash, charge or swing with the melee key.");
-
-            const string compat = "7. Bayonet and turret compatibility";
-            BayonetStab = Config.Bind(compat, "Bayonet stab", true,
-                "Only used with FIX BAYONETS! installed. With a bayonet fixed to the gun in your hands, the melee key and that mod's stab key both do a barrel prod with the bayonet instead of a bash, and a sprint charge becomes a bayonet charge. Off leaves that mod's own stab alone.");
-            BayonetStabDamage = Config.Bind(compat, "Stab damage multiplier", 1f,
-                Range("Multiplies the bayonet's own stab damage. 1 is the same as stabbing with the bayonet as a knife. Penetration is always the bayonet's own.", 0f, 5f));
-            BayonetReach = Config.Bind(compat, "Extra reach (m)", 0.35f,
-                Range("How much further a bayonet stab or charge reaches than a plain bash, because of the blade.", 0f, 1f));
-            BayonetChargeDamage = Config.Bind(compat, "Bayonet charge damage multiplier", 2f,
-                Range("A sprint charge with a bayonet fixed multiplies the strike's damage (the stab plus the sprint bonus) and the contact damage by this. 1 gives no extra damage.", 1f, 10f));
-            BayonetRaise = Config.Bind(compat, "Bayonet charge: raise (m)", 0.12f, Range("How far the gun is raised during a bayonet charge, like a spear held high.", 0f, 0.4f));
-            BayonetShift = Config.Bind(compat, "Bayonet charge: shift right (m)", 0.15f, Range("Moves the gun over to the right-hand side of the screen during a bayonet charge, so the shoulder stays out of the middle.", -0.5f, 0.8f));
-            BayonetRoll = Config.Bind(compat, "Bayonet charge: roll (deg)", 70f, Range("How far the gun rolls onto its side while it is thrust forward. Negative rolls it the other way.", -120f, 120f));
-            NoBashOnTurret = Config.Bind(compat, "No bash on mounted turrets", true,
-                "While on a mounted turret (AGS-30, DShK and the other stationary weapons) the melee key does no bash, charge or door kick from this mod.");
 
             AddComponent<BashController>();
             AddComponent<MomentumFlash>();

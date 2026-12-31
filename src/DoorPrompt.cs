@@ -13,7 +13,7 @@ namespace WeaponBash
     /// </summary>
     internal static class DoorPrompt
     {
-        private const float StillSpeed = 1f;
+        internal const float StillSpeed = 1f;
 
         private static GamePlayerOwner _owner;
         private static Player _ownerFor;

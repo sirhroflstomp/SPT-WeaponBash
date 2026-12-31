@@ -53,6 +53,7 @@ namespace WeaponBash
         internal static bool Handle(ECommand command)
         {
             if (!Plugin.Enabled.Value) return true;
+            ArmsCheck.Note(command);
             if (command != ECommand.QuickKnifeKick) return true;
 
             LearnKey();
@@ -71,6 +72,7 @@ namespace WeaponBash
 
             if (BashController.OnTurret(player) || BashController.Instance == null) return true;
 
+            if (!BashController.Instance.Claims(player)) return true;
             BashController.Instance.TryBash(player);
             return false;
         }

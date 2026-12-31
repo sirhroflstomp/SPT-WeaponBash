@@ -29,7 +29,7 @@ namespace WeaponBash
 
             if (BashController.Instance != null)
             {
-                float delay = Plugin.BotUnjamTime.Value * UnityEngine.Random.Range(0.7f, 1.3f);
+                float delay = BotClass.UnjamSeconds(victim);
                 BashController.Instance.ScheduleUnjam(victim, weapon, delay);
             }
             return true;

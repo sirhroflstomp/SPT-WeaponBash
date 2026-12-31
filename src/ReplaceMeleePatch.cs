@@ -44,6 +44,7 @@ namespace WeaponBash
 
             // On a mounted turret there is no bash, so the game's own handling of the key carries on.
             if (BashController.OnTurret(player)) return true;
+            if (BashController.Instance == null || !BashController.Instance.Claims(player)) return true;
 
             BashController.Instance?.TryBash(player);
             return false; // skip the knife swap

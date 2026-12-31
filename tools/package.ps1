@@ -10,7 +10,7 @@
      no folder named after a version), then checks the archive's layout.
 
 .EXAMPLE
-  .\tools\package.ps1 -GameDir "E:\Games\Tarkov SPT"
+  .\tools\package.ps1 -GameDir "E:\Games\Tarkov SPT 5.0"
 #>
 param(
     [string]$GameDir = $env:SPT_DIR

@@ -50,7 +50,7 @@ namespace WeaponBash
         /// <summary>True when the bayonet compatibility should do anything at all: the mod is there and the option is on.</summary>
         internal static bool Active
         {
-            get { return Plugin.Enabled.Value && Plugin.BayonetStab.Value && Present; }
+            get { return Plugin.Enabled.Value && Plugin.DetectBayonet.Value && Present; }
         }
 
         /// <summary>The knife fixed to this gun's bayonet slot, or null if there is none (always null without the mod).</summary>
@@ -201,7 +201,7 @@ namespace WeaponBash
         [PatchPostfix]
         private static void Postfix(ref bool __result)
         {
-            if (__result && Plugin.Enabled.Value && Plugin.BayonetStab.Value) __result = false;
+            if (__result && Plugin.Enabled.Value && Plugin.DetectBayonet.Value && Plugin.QuickBash.Value) __result = false;
         }
     }
 }

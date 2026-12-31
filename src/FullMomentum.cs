@@ -18,7 +18,7 @@ namespace WeaponBash
 
         internal static void Step(float sprintTime)
         {
-            if (!Plugin.SprintCharge.Value || sprintTime < Plugin.ChargeFullSprint.Value) { _fired = false; return; }
+            if (!Plugin.SprintCharge.Value || sprintTime < Tuning.ChargeFullSprint) { _fired = false; return; }
             if (_fired) return;
             _fired = true;
 

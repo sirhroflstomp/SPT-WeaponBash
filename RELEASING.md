@@ -10,7 +10,7 @@ The SP-Tarkov Forge checks every upload. The one that is easy to trip is the ver
 2. Add a `## 1.14.0` section to `CHANGELOG.md` and update `RELEASE_NOTES.md`.
 3. Build and pack:
    ```
-   .\tools\package.ps1 -GameDir "E:\Games\Tarkov SPT"
+   .\tools\package.ps1 -GameDir "E:\Games\Tarkov SPT 5.0"
    ```
    It refuses to continue if the version differs between `Plugin.cs`, the project file and the changelog, if the built DLL does not declare the same id, name and version, or if the archive layout is wrong. It writes `release\sirhroflstomp-WeaponBash-1.14.0.zip`.
 4. Commit, tag and push:

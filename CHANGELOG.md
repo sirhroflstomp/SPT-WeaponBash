@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.2.0
+
+Settings
+- New F12 menu: Features, Quick melee bash, Sprint charge, Animations, Doors, Bayonet, Debug. Settings start at their defaults.
+
+Bash
+- Damage, speed and stamina are a base value plus a bonus for how handy the gun is: 6 to 22 damage, 1.00 s to 0.55 s a swing, 6 to 3 stamina.
+- Reach follows the gun's length: 0.5 m at 1 cell to 1.2 m at 6 or more.
+- Swings mark walls and props up to 1.3 m away with the game's impact effect.
+- The barrel prod is only for machine guns under 40 ergonomics, and bayonet stabs.
+- The overhead swing is faster and a little bigger.
+- Every animation varies from swing to swing, with a setting for how much.
+- "Damage weapon on hit" and "Random weapon damage (%)".
+
+Charge
+- Damage is a base plus a bonus for load, 15 to 40, and is also the contact damage.
+- Distance depends on load (lighter goes further) and run-up. A gun charge is never less than 1.5 m, and a heavy one is a short, sharp burst.
+- The skid depends on load: light loads glide on, heavy ones stop almost at once.
+- The charge pushes you directly if the game's controller does not move you.
+- The extra lunge through a door depends on load and run-up.
+- Charging in midair is an option, off by default.
+- "Charge: distance" now moves the gun.
+
+Other
+- "Arms must be free" covers reloading, inspecting, checking, swapping, doors, looting, climbing, turrets, and running with the charge switched off.
+- Door damage is a base plus a bonus for load, 15 to 45.
+- Bot unjam time depends on the bot: about 6 s for Scavs, 2 s for bosses and PMCs, 3.5 s for others.
+- Removed the armour penetration setting and the door hit aim punch.
+- Less work each frame.
+
 ## 2.1.0
 
 Performance

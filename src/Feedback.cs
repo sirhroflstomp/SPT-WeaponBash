@@ -60,7 +60,7 @@ namespace WeaponBash
         {
             object mat = Member(collider, "TypeOfMaterial") ?? Member(collider, "_typeOfMaterial");
             if (mat == null) { Il2Cpp.WarnOnce("Impact: no material on " + collider.GetType().FullName); return; }
-            EmitImpact(mat, collider, point, normal, "FirstPerson");
+            EmitImpact(mat, collider, point, normal, "ThirdPerson"); // the same as the body hit, so the dust is drawn
         }
 
         private static void EmitImpact(object material, BallisticCollider collider, Vector3 point, Vector3 normal, string pov)
@@ -214,6 +214,7 @@ namespace WeaponBash
         }
 
         private static Il2CppArrayBase<AudioClip> _scan;
+        internal static bool Scanning => _scan != null;
         private static int _scanIndex;
         private static readonly List<AudioClip> _found = new List<AudioClip>();
 

@@ -40,7 +40,7 @@ namespace WeaponBash
             Vector3 origin = cam.position;
 
             // Start the sphere a little behind the camera so close targets don't begin inside it.
-            int count = Probe.Sphere(_hits, origin - dir * radius, radius, dir, reach + radius, Probe.KnifeMask);
+            int count = Probe.Sphere(_hits, origin - dir * radius, radius, dir, Mathf.Max(reach, Tuning.WorldReach), Probe.KnifeMask); // the front of the sphere ends that far out
 
             for (int i = 0; i < count; i++)
             {
@@ -60,15 +60,24 @@ namespace WeaponBash
 
                 if (bpc != null)
                 {
+                    if (h.distance > reach) return false; // too far to hurt, and nothing behind them is hit either
                     bool ok = Apply(player, weapon, bc, col, point, h.normal, dir, origin, damage, "Melee", penetration);
                     if (ok) Feedback.BodyHit(bc, point, dir);
                     return ok;
                 }
 
                 // Something in the environment: let glass, doors and the like react, then show the impact.
-                Apply(player, weapon, bc, col, point, h.normal, dir, origin, ObjectDamage, "Melee", Plugin.Penetration.Value);
-                Feedback.EnvironmentHit(bc, point, h.normal);
-                if (DoorBash.IsDoor(col)) AimPunch.Start(player);
+                Vector3 normal = h.normal;
+                if (h.distance <= 0f)
+                {
+                    // Already touching it: find the surface with a ray from further back.
+                    RaycastHit surface;
+                    bool found = col.Raycast(new Ray(origin - dir * 0.5f, dir), out surface, 2f);
+                    point = found ? surface.point : origin + dir * 0.3f;
+                    normal = found ? surface.normal : -dir;
+                }
+                Apply(player, weapon, bc, col, point, normal, dir, origin, ObjectDamage, "Melee", Tuning.Penetration);
+                Feedback.EnvironmentHit(bc, point, normal);
                 return true;
             }
             return false;
@@ -143,7 +152,7 @@ namespace WeaponBash
 
                     Vector3 point = h.distance <= 0f ? col.ClosestPoint(origin) : h.point;
                     Vector3 normal = h.distance <= 0f ? -dir : h.normal;
-                    Apply(player, weapon, bc, col, point, normal, dir, origin, ObjectDamage, "Melee", Plugin.Penetration.Value);
+                    Apply(player, weapon, bc, col, point, normal, dir, origin, ObjectDamage, "Melee", Tuning.Penetration);
                     Feedback.EnvironmentHit(bc, point, normal);
                     any = true;
                 }
@@ -162,7 +171,7 @@ namespace WeaponBash
         {
             const float ahead = 1.7f, radius = 1.4f, widest = 1.0f, nearest = 0.3f;
             if (_wallMask == -2) _wallMask = LayerMask.GetMask("HighPolyCollider");
-            if (damage <= 0f && Plugin.DoorConcussion.Value <= 0f) return;
+            if (damage <= 0f && Tuning.DoorConcussion <= 0f) return;
 
             Vector3 right = Vector3.Cross(Vector3.up, dir);
             // Roughly how far along the line the door is, so that nothing up to it counts as a wall.
@@ -221,8 +230,7 @@ namespace WeaponBash
         /// </summary>
         private static void Concuss(Player victim)
         {
-            float seconds = Plugin.DoorConcussion.Value;
-            if (seconds <= 0f) return;
+            float seconds = Tuning.DoorConcussion;
             try
             {
                 object health = PlayerMotion.Get(victim, "ActiveHealthController") ?? victim.HealthController;
@@ -236,7 +244,7 @@ namespace WeaponBash
                     int numbers = 0;
                     for (int i = 0; i < ps.Length; i++)
                     {
-                        if (ps[i].ParameterType == typeof(float)) args[i] = numbers++ == 0 ? seconds : Plugin.DoorConcussionIntensity.Value;
+                        if (ps[i].ParameterType == typeof(float)) args[i] = numbers++ == 0 ? seconds : Tuning.DoorConcussionIntensity;
                         else if (ps[i].HasDefaultValue) args[i] = ps[i].DefaultValue;
                         else args[i] = ps[i].ParameterType.IsValueType ? Activator.CreateInstance(ps[i].ParameterType) : null;
                     }

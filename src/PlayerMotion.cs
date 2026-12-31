@@ -90,7 +90,7 @@ namespace WeaponBash
             var pf = Get(p, "IsSprintEnabled");
             if (pf is bool) return (bool)pf && (speed < 0f || speed > 1.5f);
 
-            if (speed >= 0f) return speed > Plugin.SprintSpeedThreshold.Value;
+            if (speed >= 0f) return speed > Tuning.SprintSpeedThreshold;
             return false;
         }
 

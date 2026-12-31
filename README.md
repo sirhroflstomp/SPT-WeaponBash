@@ -7,23 +7,22 @@ No melee weapon needed. Press the melee key and you shove the gun into whatever 
 ## What it does
 
 **Weapon bash**
-- Pistol whip, barrel shove or buttstroke, depending on the gun. Small, ergonomic guns hit harder and swing faster than heavy ones. Pistols are swung one-handed from overhead.
+- Pistol whip or buttstroke depending on the gun, with a barrel prod for low ergonomics machine guns. Small, ergonomic guns hit harder and swing faster than heavy ones. Pistols are swung one-handed from overhead.
 - Your arms move with the gun, and the bash has a swing sound and proper hit effects.
-- It breaks glass and sets off other things that react to a hit.
-- Shotguns always buttstroke, and no two buttstrokes look quite the same.
-- It always stays weaker than a real melee weapon, and costs a little arm stamina. With none left you can only shove slowly.
+- It breaks glass and sets off other things that react to a hit, and walls and props show an impact effect.
+- No two swings look quite the same.
+- It always stays weaker than a real melee weapon, and costs a little arm stamina. With none left you can only swing slowly and weakly.
 - It works while standing and walking. While running, the melee key waits until you have run far enough to charge.
 - Your character grunts with each swing. This can be turned off.
-- Each hit takes a little off your gun's durability.
+- Each hit takes a random little off your gun's durability. This can be turned off or tuned.
 
 **Doors**
 - Stand still at a shut or locked door that can be breached and press the melee key to kick it.
-- Hitting a door jolts your view.
 
 **Sprint charge**
-- Bash after a good sprint and you lunge forward and hit harder. Sprint time and how much you are carrying decide how strong it is. It takes more arm stamina than a bash.
+- Bash after a good sprint and you lunge forward and hit harder. How much you carry decides how hard it hits (heavier) and how far it goes (lighter). It takes more arm stamina than a bash.
 - A faint white flash shows when your sprint reaches full momentum. It can be turned off or faded in the F12 menu.
-- Running into an enemy during a charge deals flat damage to them.
+- Running into an enemy during a charge deals the charge damage to them.
 - A charge at full strength (5 seconds of sprinting by default) gives the enemy a panic attack, which jams the weapon in their hands. Bots clear the jam themselves after a few seconds.
 - Charge into a shut door and you kick it open, carry on a little further, and hit anyone standing close behind it. A locked door shakes and holds, unless you allow strong charges to burst it open.
 - The charge holds the gun square across the target, like a barge, out to the right so the side of the gun leads. The barge itself is the hit: it damages whoever it runs into and nothing swings at the end. With a bayonet the gun is raised, rolled nearly onto its side and thrust forward towards the middle of the screen, and the charge is the hit.
@@ -33,15 +32,12 @@ No melee weapon needed. Press the melee key and you shove the gun into whatever 
 - With a knife or other melee weapon in hand, the melee key swings it as normal, and after a sprint it charges with a stab.
 
 **Bayonets (FIX BAYONETS!)**
-- With a bayonet fixed to the gun in your hands, the melee key does a barrel prod with the bayonet instead of a bash, for the bayonet's own stab damage. FIX BAYONETS' own stab button does the same prod.
-- A sprint charge with a bayonet is a bayonet charge: the prod is driven further and the strike and contact damage are multiplied (2x by default).
+- With a bayonet fixed to the gun in your hands, the melee key does a barrel prod with the bayonet instead of a bash, based on the bayonet's own stab damage. FIX BAYONETS' own stab button does the same prod.
+- A sprint charge with a bayonet is a bayonet charge: the prod is driven further and the damage is raised (three times by default, stabs included).
 - FIX BAYONETS is optional. This is a patch that switches on only when that mod is installed. Without it nothing changes.
 
-**Reloading**
-- The melee key does nothing while the gun is being reloaded.
-
-**Mounted turrets**
-- No bash, charge or door kick while you are on a mounted turret (AGS-30, DShK and the like).
+**Arms must be free**
+- No bash or charge while you are reloading, inspecting or checking a weapon, swapping weapons, using a door, looting, planting, climbing or on a mounted turret. With the sprint charge off, not while running either. This can be turned off.
 
 ## Installing
 
@@ -56,15 +52,15 @@ The first time you press your melee key while standing still, the mod learns whi
 
 ## Settings
 
-Everything is in the BepInEx config menu (or `BepInEx/config/com.sirhroflstomp.weaponbash.cfg`), grouped into:
+Everything is in the BepInEx config menu (F12, or `BepInEx/config/com.sirhroflstomp.weaponbash.cfg`), grouped into:
 
-1. **General**: on/off switch, the melee key.
-2. **Damage**: how hard a bash hits, armor penetration, reach, and how much ergonomics matter compared to weight.
-3. **Timing**: how long a bash takes, the cooldown and the stamina cost.
-4. **Animation**: the shove and swing styles, and where the gun is held during a charge.
-5. **Sprint charge**: the charge itself, contact damage, panic attacks, doors and how long bots take to clear a jam.
-6. **Feedback**: door aim punch and the swing grunt.
-7. **Bayonet and turret compatibility**: bayonet prod, its damage, extra reach, bayonet charge damage and the turret block.
+1. **Features**: on/off, door kicks, arms must be free, swing grunt.
+2. **Quick melee bash**: base damage, speed and stamina, the bonuses for handiness, and ergonomics vs weight.
+3. **Sprint charge**: run-up, midair, damage, distance, stamina, cooldown, the momentum flash and panic attacks.
+4. **Animations**: pistol whip, animation variance, and where the gun is held during a charge.
+5. **Doors**: opening doors and locked doors, and damage to people behind them.
+6. **Bayonet**: detection, damage bonus and extra reach.
+7. **Debug**: the fallback bash key.
 
 ## Building
 
